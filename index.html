@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-11-29.348';
+const APP_BUILD = '2026-11-29.349';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -1513,6 +1513,17 @@ function openInAlertsGrouped(scopeIds){
   const byEmp = new Map();
   openInAlerts(scopeIds).forEach(({emp, a}) => { const g = byEmp.get(emp.id); if(g) g.count++; else byEmp.set(emp.id, {emp, a, count: 1}); });
   return [...byEmp.values()].sort((p, q) => String(p.a.createdAt).localeCompare(String(q.a.createdAt)));
+}
+// 29 Nov (clock review, same shape as item 17): a chronic non-approver repeats the per-punch flood, this time
+// for correction requests - ZAW MIN had 21 pending punch requests, TAN CHOR CHENG 16, each its own bell row,
+// burying the bell under one person's backlog; both sat 1-2+ weeks unapproved. Groups by employee for the bell
+// only - pendingRequestsBlock (the actual approvals screen) still lists and must act on every request.
+function pendingPunchGrouped(scopeIds){
+  const byEmp = new Map();
+  S.punchRequests.filter(r => r.status === 'pending' && (!scopeIds || scopeIds.has(r.employeeId)))
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+    .forEach(r => { const g = byEmp.get(r.employeeId); if(g) g.count++; else byEmp.set(r.employeeId, {r, count: 1}); });
+  return [...byEmp.values()].sort((p, q) => String(p.r.createdAt).localeCompare(String(q.r.createdAt)));
 }
 // 2 Nov (October clock review: 148 problems, 47 of 52 staff): a person sees every unfixed punch of this month (of last month until the 7th) and fixes it with a missed-punch request.
 // Problems: an "in" with no "out" after it (or 20 h old with nothing after), an "out" with no "in" before it, a shift over 16 h. Rows already covered by a pending or approved request are not shown.
@@ -5858,7 +5869,7 @@ function buildNotifications(){
   });
   if(canManageStaff()){
     const scopeIds2 = isAdmin() ? null : new Set(S.employees.filter(x=>x.homeBranch===myBranch()).map(x=>x.id));
-    S.punchRequests.filter(r=>r.status==='pending' && (!scopeIds2 || scopeIds2.has(r.employeeId))).forEach(r=>{ out.push({id:'ppunch:'+r.id, ts:r.createdAt, title:t('notif_pending_punch')+'：'+r.employeeName, sub:punchSummary(r), unread:r.createdAt>seen, onClick:()=>{ location.hash='#me'; }}); });
+    pendingPunchGrouped(scopeIds2).forEach(({r, count})=>{ out.push({id:'ppunch:'+r.id, ts:r.createdAt, title:t('notif_pending_punch')+'：'+r.employeeName+(count>1?' ×'+count:''), sub:punchSummary(r)+(count>1?' · +'+(count-1)+' more':''), unread:r.createdAt>seen, onClick:()=>{ location.hash='#me'; }}); });
     S.swapRequests.filter(r=>r.status==='pending' && r.withEmployeeId!==e.id && (!scopeIds2 || scopeIds2.has(r.employeeId))).forEach(r=>{ const at=r.answeredAt||r.createdAt; out.push({id:'pswap:'+r.id, ts:at, title:t('notif_pending_swap')+'：'+r.employeeName, sub:swapSummary(r), unread:at>seen, onClick:()=>{ location.hash='#me'; }}); });
   }
   if(canManageStaff()){
