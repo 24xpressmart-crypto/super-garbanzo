@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-11-29.349';
+const APP_BUILD = '2026-11-29.350';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -1785,8 +1785,11 @@ function reminderCards(empId){
 }
 // 11 Nov (owner: "build overtime alert", after checking top clock apps like Homebase/ClockIt which warn before overtime
 // happens): a heads-up while still clocked in, around the point hours WORKED cross into overtime - 8 h normally, or
-// 5.5 h for a half-day rostered shift (the same split computePayrollDetail uses between normal and ot/beyond). Shown
-// from 30 min before the cap to 60 min after, so it is seen once rather than for the rest of a long shift.
+// 5 h for a half-day rostered shift (the same split computePayrollDetail uses between normal and ot/beyond - a shift
+// counts as "half" there at <=5.5 h scheduled, same cutoff used below, but the normal/OT split inside a half shift is
+// at 5 h, not 5.5 - this alert used 5.5 for both until 29 Nov, so it fired 30 min after payroll already called the
+// extra time OT; fixed to match, found by comparing the two functions, not yet seen live since no half-shift ot_shown
+// had fired). Shown from 30 min before the cap to 60 min after, so it is seen once rather than for the rest of a long shift.
 // PT and PT_PH2 have no overtime concept (all hours count as normal or PH), so they never get this alert.
 // Separate from shiftEndSoon (the ROSTER's end time) and longOpen (16 h+ old clock-ins): this is about hours actually
 // worked, so it also catches a day with no roster, or a roster shorter than how long the shift really runs.
@@ -1799,8 +1802,8 @@ function otApproaching(open, empId, now, scheds, payRule){
   let half = false;
   if(sh){ const [a1, a2] = sh.start.split(':').map(Number), [b1, b2] = sh.end.split(':').map(Number);
     const len = (((b1 * 60 + b2) - (a1 * 60 + a2) + 1440) % 1440 || 1440) * 60000; half = len <= 5.5 * 3600000; }
-  const capMs = (half ? 5.5 : 8) * 3600000, mins = Math.round((worked - capMs) / 60000);
-  return (mins >= -30 && mins <= 60) ? {capHours: half ? 5.5 : 8, mins} : null;
+  const capMs = (half ? 5 : 8) * 3600000, mins = Math.round((worked - capMs) / 60000);
+  return (mins >= -30 && mins <= 60) ? {capHours: half ? 5 : 8, mins} : null;
 }
 // the overtime-alert card: same advisory pattern as reminderCards - never blocks anything, snoozes 20 min, logged once
 // per (day, cap) as ot_shown. Staff-facing only: a manager-side alert would need a new server-side trigger, not built here.
@@ -3645,7 +3648,7 @@ function clockView(){
   forgotCards(e.id).forEach(x => c.appendChild(x));   // 27 Oct: a forgotten clock-out is shown first, with the one-tap request
   checkCards(e.id).forEach(x => c.appendChild(x));    // 2 Nov: every unfixed punch of the month in one list
   reminderCards(e.id).forEach(x => c.appendChild(x)); // 10 Nov: a gentle nudge when the rostered shift is ending while still clocked in
-  otCards(e.id).forEach(x => c.appendChild(x));       // 11 Nov: a heads-up when hours worked approach overtime (8 h / 5.5 h half-day)
+  otCards(e.id).forEach(x => c.appendChild(x));       // 11 Nov: a heads-up when hours worked approach overtime (8 h / 5 h half-day)
   staffCheckCards().forEach(x => c.appendChild(x));   // 2 Nov: managers see which store staff still have punches to check
 
   const card=el('<div class="card" style="text-align:center;"></div>');
