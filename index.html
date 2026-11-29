@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-11-28.347';
+const APP_BUILD = '2026-11-29.348';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -1478,11 +1478,14 @@ function localDay(iso){ const d=new Date(iso); return isNaN(d)?String(iso||'').s
 // an "in" younger than 16 h, the same rule the database's punch() applies. Older "in"s are stale
 // (a forgotten clock-out) and must not block the next clock-in.
 function latestPunch(empId){ return S.attendance.filter(a=>a.employeeId===empId)[0]; }
-// 27 Oct (clock review): an "in" with no "out" after it (the next punch is another "in", or it is 20 h old with nothing after) in the last 7 days is a forgotten clock-out:
+// 27 Oct (clock review): an "in" with no "out" after it (the next punch is another "in", or it is 20 h old with nothing after) is a forgotten clock-out:
 // 106 of them, about 77 shifts in October counted as 0 hours. A pending or approved "out" request for that day means it is already being fixed.
+// 21 Nov (item 17): a 7-day cap here hid anything older - a full-history check found 8 real cases up to 44 days old, 6 of
+// them still-active staff with zero punches since (clock_build_2026-11-08.md). Widened to 90 days, matching how far back
+// the attendance subscription itself loads (sub('attendance',...,{sinceDays:92})); nothing past that is in S.attendance to find anyway.
 function unclosedIns(empId){
   const mine = (S.attendance || []).filter(a => a && a.employeeId === empId).slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))), out = [], now = Date.now();
-  mine.forEach((a, i) => { if(a.type !== 'in') return; const age = now - new Date(a.createdAt).getTime(); if(!(age <= 7 * 86400000)) return; const nx = mine[i + 1]; if(nx ? nx.type === 'in' : age >= 20 * 3600000) out.push(a); });
+  mine.forEach((a, i) => { if(a.type !== 'in') return; const age = now - new Date(a.createdAt).getTime(); if(!(age <= 90 * 86400000)) return; const nx = mine[i + 1]; if(nx ? nx.type === 'in' : age >= 20 * 3600000) out.push(a); });
   const reqs = (S.punchRequests || []).filter(r => r && r.employeeId === empId && r.type === 'out' && r.status !== 'rejected');
   return out.filter(a => !reqs.some(r => r.date === localDay(a.createdAt)));
 }
@@ -1500,6 +1503,16 @@ function openInAlerts(scopeIds){
   const out = [];
   emps.forEach(x => unclosedIns(x.id).forEach(a => out.push({emp: x, a})));
   return out.sort((p, q) => String(p.a.createdAt).localeCompare(String(q.a.createdAt)));
+}
+// 21 Nov (item 17 continued): the 90-day widening of unclosedIns means a long-chronic non-closer (CHUAH CHUN WEI,
+// 22 open shifts in their own last 2.5 months) returns 22 rows from openInAlerts - that floods the bell and the
+// report's live summary line with one line per punch for the same person, instead of one line per PERSON. Groups
+// by employee, keeping only the oldest unresolved punch (openInAlerts is already oldest-first, so the first one
+// seen per employee is it) plus how many that person has.
+function openInAlertsGrouped(scopeIds){
+  const byEmp = new Map();
+  openInAlerts(scopeIds).forEach(({emp, a}) => { const g = byEmp.get(emp.id); if(g) g.count++; else byEmp.set(emp.id, {emp, a, count: 1}); });
+  return [...byEmp.values()].sort((p, q) => String(p.a.createdAt).localeCompare(String(q.a.createdAt)));
 }
 // 2 Nov (October clock review: 148 problems, 47 of 52 staff): a person sees every unfixed punch of this month (of last month until the 7th) and fixes it with a missed-punch request.
 // Problems: an "in" with no "out" after it (or 20 h old with nothing after), an "out" with no "in" before it, a shift over 16 h. Rows already covered by a pending or approved request are not shown.
@@ -3944,8 +3957,8 @@ function attendanceReportView(){
   c.appendChild(el(`<p class="hint">${esc(t('report_grace_note_prefix'))}${S.settings.lateGraceMin!=null?S.settings.lateGraceMin:10}${esc(t('report_grace_note_suffix'))}</p>`));
   { const ls = locationSummary();   // 15 Nov: the location accuracy picture at a glance, no export needed
     if(ls && ls.total>0) c.appendChild(el(`<p class="hint">${esc(t('loc_summary').split('{n}').join(String(ls.total)).split('{ok}').join(String(ls.in_range)).split('{far}').join(String(ls.out_of_range)).split('{none}').join(String(ls.no_location)))}</p>`)); }
-  { const oi = openInAlerts(new Set(reportScopeEmployees().map(e=>e.id)));   // 18 Nov: who is still open 20h+, right now - not month-scoped, this is a live state not a report-month count
-    if(oi.length>0) c.appendChild(el(`<p class="hint" style="color:var(--bad,#C1392B); font-weight:700;">${esc(t('openin_summary').split('{n}').join(String(oi.length)))} ${esc(oi.map(x=>x.emp.name).join(', '))}</p>`)); }
+  { const oi = openInAlertsGrouped(new Set(reportScopeEmployees().map(e=>e.id)));   // 18 Nov: who is still open 20h+, right now - not month-scoped, this is a live state not a report-month count; grouped per person (21 Nov, item 17)
+    if(oi.length>0) c.appendChild(el(`<p class="hint" style="color:var(--bad,#C1392B); font-weight:700;">${esc(t('openin_summary').split('{n}').join(String(oi.length)))} ${esc(oi.map(x=>x.emp.name+(x.count>1?' ×'+x.count:'')).join(', '))}</p>`)); }
   { const on = otNowAlerts(new Set(reportScopeEmployees().map(e=>e.id)));   // 21 Nov: who is clocked in and already past their overtime cap, right now - same live-state pattern as the open-in line above
     if(on.length>0) c.appendChild(el(`<p class="hint" style="color:var(--bad,#C1392B); font-weight:700;">${esc(t('overtime_summary').split('{n}').join(String(on.length)))} ${esc(on.map(x=>x.emp.name).join(', '))}</p>`)); }
   const list=el('<div class="list"></div>');
@@ -5879,9 +5892,9 @@ function buildNotifications(){
       runnersList().forEach(r=>{ const b=runnerBal(r.id, td); if(!b || Number(b.closing)<=0.005) return; const old=b.since && b.since<td; if(!old && new Date().getHours()<18) return;
         out.push({id:'unbanked:'+r.id+':'+td, ts:td+'T10:00:00.000Z', title:t('notif_unbanked')+'：'+r.name, sub:money(b.closing)+(old?' · '+t('rc_since')+' '+b.since:''), unread:false, onClick:()=>{ S.runnerEmp=r.id; S.runnerDate=null; location.hash='#runner'; }}); }); }
     if(isNightNow()){ S.employees.filter(x=>x.active!==false && mineB(x.homeBranch) && isClockedIn(x.id)).forEach(x=>{ const due=safetyDueMin(x.id); if(due!=null && due<=-15){ const ts=new Date(Date.now()+due*60000).toISOString(); out.push({id:'safety:'+x.id+':'+ts.slice(0,13), ts, title:t('notif_safety_missed')+'：'+x.name, sub:(x.homeBranch||'')+' · '+Math.abs(due)+' min', unread:ts>seen, onClick:()=>{}}); } }); }
-    openInAlerts(isAdmin() ? null : new Set(S.employees.filter(x=>mineB(x.homeBranch)).map(x=>x.id))).forEach(({emp, a})=>{
+    openInAlertsGrouped(isAdmin() ? null : new Set(S.employees.filter(x=>mineB(x.homeBranch)).map(x=>x.id))).forEach(({emp, a, count})=>{
       const ageH = Math.round((Date.now()-new Date(a.createdAt).getTime())/360000)/10;
-      out.push({id:'openin:'+a.id, ts:a.createdAt, title:t('notif_open_in')+'：'+emp.name, sub:(a.branch||'')+' · '+fmtDateTime(a.createdAt)+' · '+ageH+'h', unread:false, onClick:()=>{ S.clockSub='report'; location.hash='#clock'; }});
+      out.push({id:'openin:'+a.id, ts:a.createdAt, title:t('notif_open_in')+'：'+emp.name+(count>1?' ×'+count:''), sub:(a.branch||'')+' · '+fmtDateTime(a.createdAt)+' · '+ageH+'h'+(count>1?' · +'+(count-1)+' more':''), unread:false, onClick:()=>{ S.clockSub='report'; location.hash='#clock'; }});
     });
     otNowAlerts(isAdmin() ? null : new Set(S.employees.filter(x=>mineB(x.homeBranch)).map(x=>x.id))).forEach(({emp, open, ot})=>{
       const capTs = new Date(new Date(open.createdAt).getTime() + ot.capHours*3600000).toISOString();
