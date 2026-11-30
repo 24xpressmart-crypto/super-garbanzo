@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-01.355';
+const APP_BUILD = '2026-12-01.356';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -3443,6 +3443,9 @@ function homeView(){
   { const sa=swapAskBlock(); if(sa) c.appendChild(sa); }
   { const sb=safetyBlock(); if(sb) c.appendChild(sb); }
   { const cn=checklistNowCard(open); if(cn) c.appendChild(cn); }   // 21 Nov: no push needed - shown to whoever is clocked in
+  if(labelsOn()){   // price labels (13 Nov 2026): every signed-in employee. 1 Dec: big icon tile near the top so a cashier finds it at once
+    const lc = el(`<div class="card" data-lbl-home style="display:flex;align-items:center;gap:14px;border:2px solid var(--accent,#2E6F91);cursor:pointer;margin-bottom:10px;"><div style="flex:none;width:56px;height:56px;border-radius:14px;background:var(--accent,#2E6F91);color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;">🏷️</div><div style="flex:1;min-width:0;"><div style="font-weight:900;font-size:17px;">${esc(lt('title'))}</div><div style="font-size:13px;opacity:.75;">${esc(lt('sub'))}</div></div><div style="flex:none;font-size:22px;font-weight:900;opacity:.6;">›</div></div>`);
+    lc.onclick = () => { S.tab = 'labels'; renderApp(); }; c.appendChild(lc); }
   // patch 135 (owner 2026-10-03: "dashboard should put at main pages"): sales first, right under the greeting
   if(isManager() && /^BR/i.test(myBranch() || '')){ const dc = dayRepCard(String(myBranch()).toUpperCase()); if(dc) c.appendChild(dc); }
   else if(isAdmin()){ const hs = hqSalesCard(); if(hs) c.appendChild(hs); }
@@ -3523,9 +3526,6 @@ function homeView(){
     const am = gcAmendRows();
     if(am.length){ const ac = el(`<div class="card" data-gc-amend style="border:2px solid var(--warn,#B5731A); cursor:pointer; margin-bottom:10px;"><div style="font-weight:900;">🛠 ${esc(t('gc_acc_n').split('{n}').join(String(am.length)))}</div></div>`);
       ac.onclick = () => openGcAmend(); c.appendChild(ac); } }
-  if(labelsOn()){   // price labels (13 Nov 2026): every signed-in employee
-    const lc = el(`<div class="card" data-lbl-home style="border:2px solid var(--accent,#2E6F91); cursor:pointer; margin-bottom:10px;"><div style="font-weight:900;">${esc(lt('title'))}</div><div style="font-size:13px;opacity:.75;">${esc(lt('sub'))}</div></div>`);
-    lc.onclick = () => { S.tab = 'labels'; renderApp(); }; c.appendChild(lc); }
   if(!isAdmin() && !itemCreateOn() && promoOn()){   // patch 260: a maintainer who has only promotions switched on reaches the page from Home
     const pc = el(`<div class="card" style="border:2px solid var(--accent,#2E6F91); cursor:pointer; margin-bottom:10px;"><div style="font-weight:900;">🏷 ${esc(t('imv_title'))} · ${esc(t('promo_tab'))}</div></div>`);
     pc.onclick = () => { S.tab = 'itemmaint'; renderApp(); }; c.appendChild(pc); }
