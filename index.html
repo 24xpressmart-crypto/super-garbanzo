@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-11-29.353';
+const APP_BUILD = '2026-11-30.354';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -741,7 +741,7 @@ const I18N = {
     btn_punch_request:'补卡申请', btn_swap_request:'换班申请', sheet_punch:'补卡申请', sheet_swap:'换班申请',
     field_punch_type:'补卡类型', field_time:'时间', field_branch_opt:'门店（可选）', field_my_shift:'要换出的班', field_swap_with:'换给谁', field_take_shift:'接手对方的班（可选）', opt_none:'不接手',
     err_no_upcoming_shift:'你没有可换的排班', err_take_shift_owner:'接手的班必须属于换班对象', punch_label:'补卡', swap_label:'换班', toast_request_submitted:'申请已提交',
-    pending_punch_title:'待审批补卡', pending_swap_title:'待审批换班',
+    pending_punch_title:'待审批补卡', pending_swap_title:'待审批换班', pp_group_line:'{n} 笔待处理，点击查看每一笔',
     notif_punch_approved:'补卡已批准', notif_punch_rejected:'补卡被拒绝', notif_swap_approved:'换班已批准', notif_swap_rejected:'换班被拒绝', notif_pending_punch:'待审批补卡', notif_pending_swap:'待审批换班',
     branch_location_title:'本店位置', branch_location_set:'已设定', branch_location_unset:'尚未设定：请在店内点击下方按钮，打卡才能核对距离', btn_set_branch_location:'用当前位置设为本店坐标', btn_use_my_location:'使用当前位置',
     toast_location_saved:'门店位置已保存', loc_weak:'定位不够准（±{m} 米）。请站到店门口空旷处，等几秒再按。', loc_far_hq:'你离这间店现在的位置 {m}。经理只能微调（{r}以内）。要搬更远，请让总部改。', loc_far_q:'要把 {b} 的位置搬走 {m} 吗？打卡和跑腿到店都会按新位置算。', toast_location_filled:'已填入当前坐标', swap_gives:'换出', swap_takes:'接手',
@@ -996,7 +996,7 @@ const I18N = {
     btn_punch_request:'Missed punch', btn_swap_request:'Shift swap', sheet_punch:'Missed punch request', sheet_swap:'Shift swap request',
     field_punch_type:'Punch type', field_time:'Time', field_branch_opt:'Store (optional)', field_my_shift:'My shift to give', field_swap_with:'Swap with', field_take_shift:'Take their shift (optional)', opt_none:'None',
     err_no_upcoming_shift:'You have no upcoming shifts', err_take_shift_owner:'The shift to take must belong to the swap partner', punch_label:'Punch', swap_label:'Swap', toast_request_submitted:'Request submitted',
-    pending_punch_title:'Pending punch requests', pending_swap_title:'Pending shift swaps',
+    pending_punch_title:'Pending punch requests', pending_swap_title:'Pending shift swaps', pp_group_line:'{n} pending — tap to review each one',
     notif_punch_approved:'Punch request approved', notif_punch_rejected:'Punch request rejected', notif_swap_approved:'Shift swap approved', notif_swap_rejected:'Shift swap rejected', notif_pending_punch:'Punch request pending', notif_pending_swap:'Swap request pending',
     branch_location_title:'Store location', branch_location_set:'Set', branch_location_unset:'Not set: tap the button below while at the store so clock-ins can be checked', btn_set_branch_location:'Use my location as store position', btn_use_my_location:'Use my location',
     toast_location_saved:'Store location saved', loc_weak:'Location not precise enough (±{m} m). Stand in the open at the shop front, wait a few seconds, then try again.', loc_far_hq:'You are {m} from this store\'s pin. A manager can only nudge it (within {r}). A bigger move is done by HQ.', loc_far_q:'Move the {b} pin by {m}? Clock-ins and runner visits will be measured from the new spot.', toast_location_filled:'Coordinates filled in', swap_gives:'gives', swap_takes:'takes',
@@ -1251,7 +1251,7 @@ const I18N = {
     btn_punch_request:'Terlupa daftar', btn_swap_request:'Tukar syif', sheet_punch:'Permohonan terlupa daftar', sheet_swap:'Permohonan tukar syif',
     field_punch_type:'Jenis daftar', field_time:'Masa', field_branch_opt:'Kedai (pilihan)', field_my_shift:'Syif saya untuk diserahkan', field_swap_with:'Tukar dengan', field_take_shift:'Ambil syif mereka (pilihan)', opt_none:'Tiada',
     err_no_upcoming_shift:'Anda tiada syif akan datang', err_take_shift_owner:'Syif yang diambil mesti milik rakan tukar', punch_label:'Daftar', swap_label:'Tukar', toast_request_submitted:'Permohonan dihantar',
-    pending_punch_title:'Permohonan daftar menunggu', pending_swap_title:'Tukar syif menunggu',
+    pending_punch_title:'Permohonan daftar menunggu', pending_swap_title:'Tukar syif menunggu', pp_group_line:'{n} menunggu — ketik untuk semak satu-satu',
     notif_punch_approved:'Permohonan daftar diluluskan', notif_punch_rejected:'Permohonan daftar ditolak', notif_swap_approved:'Tukar syif diluluskan', notif_swap_rejected:'Tukar syif ditolak', notif_pending_punch:'Permohonan daftar menunggu', notif_pending_swap:'Permohonan tukar menunggu',
     branch_location_title:'Lokasi kedai', branch_location_set:'Ditetapkan', branch_location_unset:'Belum ditetapkan: ketik butang di bawah semasa berada di kedai supaya daftar masuk boleh disemak', btn_set_branch_location:'Guna lokasi saya sebagai kedudukan kedai', btn_use_my_location:'Guna lokasi saya',
     toast_location_saved:'Lokasi kedai disimpan', loc_weak:'Lokasi kurang tepat (±{m} m). Berdiri di kawasan terbuka di depan kedai, tunggu sebentar, kemudian cuba lagi.', loc_far_hq:'Anda {m} dari pin kedai ini. Pengurus hanya boleh laras sedikit (dalam {r}). Alihan lebih jauh dibuat oleh HQ.', loc_far_q:'Alih pin {b} sejauh {m}? Punch masuk dan lawatan runner akan diukur dari tempat baru.', toast_location_filled:'Koordinat diisi', swap_gives:'serah', swap_takes:'ambil',
@@ -1516,14 +1516,18 @@ function openInAlertsGrouped(scopeIds){
 }
 // 29 Nov (clock review, same shape as item 17): a chronic non-approver repeats the per-punch flood, this time
 // for correction requests - ZAW MIN had 21 pending punch requests, TAN CHOR CHENG 16, each its own bell row,
-// burying the bell under one person's backlog; both sat 1-2+ weeks unapproved. Groups by employee for the bell
-// only - pendingRequestsBlock (the actual approvals screen) still lists and must act on every request.
-function pendingPunchGrouped(scopeIds){
+// burying the bell under one person's backlog; both sat 1-2+ weeks unapproved. Groups by employee for the bell.
+// 30 Nov: pendingRequestsBlock (the actual approvals screen) now groups the same way - see groupPunchRequestsByEmployee.
+// Every individual request is still listed and must still be decided on its own; grouping only collapses the
+// one-row-per-employee summary so a 21-request pile doesn't bury the other 13 people waiting behind it.
+function groupPunchRequestsByEmployee(rows){   // rows already filtered/scoped by the caller; {r: oldest, count} per employee, oldest group first
   const byEmp = new Map();
-  S.punchRequests.filter(r => r.status === 'pending' && (!scopeIds || scopeIds.has(r.employeeId)))
-    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+  [...rows].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
     .forEach(r => { const g = byEmp.get(r.employeeId); if(g) g.count++; else byEmp.set(r.employeeId, {r, count: 1}); });
   return [...byEmp.values()].sort((p, q) => String(p.r.createdAt).localeCompare(String(q.r.createdAt)));
+}
+function pendingPunchGrouped(scopeIds){
+  return groupPunchRequestsByEmployee(S.punchRequests.filter(r => r.status === 'pending' && (!scopeIds || scopeIds.has(r.employeeId))));
 }
 // 2 Nov (October clock review: 148 problems, 47 of 52 staff): a person sees every unfixed punch of this month (of last month until the 7th) and fixes it with a missed-punch request.
 // Problems: an "in" with no "out" after it (or 20 h old with nothing after), an "out" with no "in" before it, a shift over 16 h. Rows already covered by a pending or approved request are not shown.
@@ -7328,21 +7332,35 @@ function pendingRequestsBlock(scopeIds){
   const punch=S.punchRequests.filter(r=>r.status==='pending' && inScope(r));
   const swap=S.swapRequests.filter(r=>r.status==='pending' && inScope(r) && r.withEmployeeId!==meId);
   if(punch.length===0 && swap.length===0) return c;
+  const appendRow=(list, r, summary, review)=>{
+    list.appendChild(el(`<div class="card card-tight"><div class="lr-title">${esc(r.employeeName)}</div><div class="lr-sub" style="white-space:normal;">${esc(summary(r))}${r.reason?' · '+esc(r.reason):''}</div></div>`));
+    const btns=el('<div class="row" style="margin-top:-6px; margin-bottom:10px;"></div>');
+    const ok=el(`<button class="btn ok sm">${esc(t('btn_approve'))}</button>`), no=el(`<button class="btn danger sm">${esc(t('btn_reject'))}</button>`);
+    const go=a=>{ let why=null; if(!a){ why=askReject(); if(why==null) return; } ok.disabled=no.disabled=true; Promise.resolve(review(r,a,why)).finally(()=>{ ok.disabled=no.disabled=false; }); };   // patch 156
+    ok.onclick=()=>go(true); no.onclick=()=>go(false);
+    btns.appendChild(ok); btns.appendChild(no); list.appendChild(btns);
+  };
   const mk=(title, rows, summary, review)=>{
     if(rows.length===0) return;
     c.appendChild(el(`<div class="sec-row"><h2 class="sec" style="margin:0;">${esc(title)} · ${rows.length}</h2></div>`));
     const list=el('<div class="list"></div>');
-    rows.forEach(r=>{
-      list.appendChild(el(`<div class="card card-tight"><div class="lr-title">${esc(r.employeeName)}</div><div class="lr-sub" style="white-space:normal;">${esc(summary(r))}${r.reason?' · '+esc(r.reason):''}</div></div>`));
-      const btns=el('<div class="row" style="margin-top:-6px; margin-bottom:10px;"></div>');
-      const ok=el(`<button class="btn ok sm">${esc(t('btn_approve'))}</button>`), no=el(`<button class="btn danger sm">${esc(t('btn_reject'))}</button>`);
-      const go=a=>{ let why=null; if(!a){ why=askReject(); if(why==null) return; } ok.disabled=no.disabled=true; Promise.resolve(review(r,a,why)).finally(()=>{ ok.disabled=no.disabled=false; }); };   // patch 156
-      ok.onclick=()=>go(true); no.onclick=()=>go(false);
-      btns.appendChild(ok); btns.appendChild(no); list.appendChild(btns);
-    });
+    rows.forEach(r=>appendRow(list, r, summary, review));
     c.appendChild(list);
   };
-  mk(t('pending_punch_title'), punch, r => punchSummary(r, true), reviewPunch);   // 8 Nov: with the warnings
+  if(punch.length){   // 30 Nov: one person's backlog (ZAW MIN 21, TAN CHOR CHENG 16) buried everyone else - group by
+    c.appendChild(el(`<div class="sec-row"><h2 class="sec" style="margin:0;">${esc(t('pending_punch_title'))} · ${punch.length}</h2></div>`));   // employee; a single pending request still shows inline as before, 2+ collapse behind a tap, every request still its own approve/reject
+    const list=el('<div class="list"></div>');
+    groupPunchRequestsByEmployee(punch).forEach(({r:first, count})=>{
+      if(count===1){ appendRow(list, first, r=>punchSummary(r, true), reviewPunch); return; }   // 8 Nov: with the warnings
+      const mine=punch.filter(x=>x.employeeId===first.employeeId).sort((a,b)=>a.createdAt<b.createdAt?-1:1);
+      const head=el(`<div class="card card-tight" style="cursor:pointer;"><div class="lr-title">${esc(first.employeeName)}</div><div class="lr-sub">${esc(t('pp_group_line').split('{n}').join(String(count)))}</div></div>`);
+      const inner=el('<div class="list" style="display:none; margin-left:10px; border-left:2px solid var(--warn,#B5731A); padding-left:8px;"></div>');
+      mine.forEach(x=>appendRow(inner, x, r=>punchSummary(r, true), reviewPunch));
+      head.onclick=()=>{ inner.style.display = inner.style.display==='none' ? '' : 'none'; };
+      list.appendChild(head); list.appendChild(inner);
+    });
+    c.appendChild(list);
+  }
   mk(t('pending_swap_title'), swap, swapSummary, reviewSwap);
   return c;
 }
