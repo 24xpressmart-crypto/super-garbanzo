@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-01.357';
+const APP_BUILD = '2026-12-02.358';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -10147,7 +10147,12 @@ function senCase(s) {
   }).join(' ');
 }
 const cleanName = l => senCase(shortName(l).replace(/(\w)\s+[xX]\s+(\d)/g, '$1 × $2').replace(/(\d[A-Za-z]*)[xX](\d)/g, '$1×$2'));
-const nameEl = l => esc(cleanName(l));
+// brand line (draft brands, label_brand_overrides.csv): brand small above the name; the brand word is dropped from the name when the name starts with it
+const brandOf = l => l.brand ? String(l.brand).trim() : '';
+// renamed brand (l.brandOld, column "old"): the old brand word is dropped from the start of the name first ("Schw tonic" -> "Tonic", "Nestle milo x" -> "Milo x" -> "X")
+const nameEl = l => { let b = brandOf(l); let n = cleanName(l); if (b) { const m = n.match(/^(\[[^\]]*\]\s*)?([\s\S]*)$/); let rest = m[2]; const bl = b.toLowerCase(), o = String(l.brandOld || '').trim().toLowerCase();
+  if (o && !rest.toLowerCase().startsWith(bl) && rest.toLowerCase().startsWith(o + ' ')) { const i = o.indexOf(bl), cut = rest.slice(i > 0 ? i : o.length).trim(); if (/[a-z]{3}/i.test(cut)) { rest = senCase(cut); n = (m[1] || '') + rest; } }
+  if (rest.toLowerCase().startsWith(bl + ' ') && /[a-z]{3}/i.test(rest.slice(bl.length + 1))) n = (m[1] || '') + senCase(rest.slice(bl.length + 1).trim()); else if (rest.toLowerCase().startsWith(bl)) b = ''; } return (b ? '<span class="brd">' + esc(b) + '</span>' : '') + esc(n); };
 // a very long name on a narrow flagged label keeps its head and its LAST words (the size) and drops the middle
 const nameFit = (l, max) => { const n = cleanName(l); return esc(n.length <= max ? n : n.slice(0, max - 17).trimEnd() + ' … ' + n.slice(-14).trimStart()); };
 const nc = (l, a, b, c) => c && shortName(l).length > c ? ' sm3' : shortName(l).length > b ? ' sm2' : shortName(l).length > a ? ' sm1' : '';
@@ -10290,7 +10295,7 @@ body{font-family:'Archivo','Arial Narrow',Arial,sans-serif;color:#14100E;-webkit
 .lab.deal{background:#FFD100}
 .lab.reduced{background:#FF2E17;border-color:#FF2E17}
 .lab>div{position:absolute;overflow:hidden}
-.name{font-weight:700;line-height:1.08;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-transform:none}
+.brd{display:block;font-size:.5em;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#6B625C;white-space:nowrap;overflow:hidden;line-height:1.1}.name:has(.brd){-webkit-line-clamp:3;max-height:2.9em}.name{font-weight:700;line-height:1.08;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-transform:none}
 .logo{background:url(${O.logo}) right top/contain no-repeat}
 .logo.panel{background-color:#fff;background-position:center;background-size:86%}
 .barcode svg{width:100%;height:100%;display:block}
@@ -10398,7 +10403,7 @@ function lblMake(r, type, pic){
   const price = lblR2(+r.price); if(!(price > 0)) return {block: 'PRICE_ZERO'};
   if(!r.name) return {block: 'NO_NAME'};
   const m = String(r.name).match(/(\d+(?:\.\d+)?)\s?(ML|L|G|KG|GM|PCS|PC)\b/i);
-  const L = {code: r.item_code, key: r.item_code + '|' + r.uom, name: String(r.name), group: r.item_group, groupName: r.group_name || '', uom: r.uom, rate: +r.rate || 1, baseUom: r.base_uom || r.uom, price, bc: bc.digits, bcType: bc.type, size: m ? (m[1] + m[2]).toUpperCase() : '', promo: null, type: 'plain', pic: (pic !== false && lblPicOk(r.item_code)) ? new URL('products/' + r.item_code + '.' + S.lblPicIdx[String(r.item_code)], location.href).href : ''};
+  const L = {code: r.item_code, key: r.item_code + '|' + r.uom, name: String(r.name), brand: r.brand || '', brandOld: r.brand_old || '', group: r.item_group, groupName: r.group_name || '', uom: r.uom, rate: +r.rate || 1, baseUom: r.base_uom || r.uom, price, bc: bc.digits, bcType: bc.type, size: m ? (m[1] + m[2]).toUpperCase() : '', promo: null, type: 'plain', pic: (pic !== false && lblPicOk(r.item_code)) ? new URL('products/' + r.item_code + '.' + S.lblPicIdx[String(r.item_code)], location.href).href : ''};
   if((ty === 'deal' || ty === 'reduced') && r.promo_qty != null && r.promo_unit != null && !r.promo_block){
     const q = Math.max(1, +r.promo_qty), unit = lblR2(+r.promo_unit), total = lblR2(q * unit), was = lblR2(q * price);
     if(total < was && unit > 0) { L.promo = {qty: q, unit, total, was, save: lblR2(was - total), to: r.promo_to ? String(r.promo_to).slice(0, 10) : ''}; L.type = ty; }
