@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-05.361';
+const APP_BUILD = '2026-12-05.362';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -12474,12 +12474,6 @@ function receiveView(){
     c.appendChild(chipRow);
   }
   if(!branch){ c.appendChild(el(`<div class="empty">${ICONS.inbox}<div>${esc(t(myBranch() ? 'recv_not_pilot' : 'recv_no_branch'))}</div></div>`)); return c; }
-  // 5 Dec: H1/P5/P8A chips are open to every receiver (build .320) but the server saves a draft there only for vending-site receivers (settings.vmReceivers), cover or admin.
-  // Say so up front instead of failing later at 'Pick supplier' with 'Not allowed'.
-  if(RECV_OPEN_SITES.includes(String(branch).toUpperCase()) && !isAdmin() && !isAccHandler() && branch !== myBranch() && !coversBranch(e, branch) && !recvVmSites(e)){
-    c.appendChild(el(`<div class="card card-tight" style="margin-bottom:10px;"><div style="font-weight:800;">🔒 ${esc(t('recv_site_locked_t').split('{b}').join(branch))}</div><div class="hint" style="margin:4px 0 0;">${esc(t('recv_site_locked_h'))}</div></div>`));
-    return c;
-  }
 
   if(xferAppOn()){ const xb = el(`<button class="btn block" style="margin:0 0 10px;">🔁 ${esc(t('xfa_entry'))}${xferAppIncoming().length ? ' · ' + xferAppIncoming().length + ' 📦' : ''}</button>`); xb.onclick = () => openXferList(); c.appendChild(xb); xferAppLoad(false); }   // patch 147
   c.appendChild(secH('inbox','c-green', t('recv_current') + ' · ' + branch));
