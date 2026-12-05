@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-05.363';
+const APP_BUILD = '2026-12-05.364';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -12735,7 +12735,7 @@ function receiveView(){
         };
         if(!grn_validation.supplier){ toast('⚠️ 验证失败：没有选供应商 / Validation failed: no supplier'); return; }
         if(!grn_validation.invoice){ toast('⚠️ 验证失败：没有发票号 / Validation failed: no invoice no.'); return; }
-        if(grn_validation.amount <= 0){ toast('⚠️ 验证失败：金额必须 > 0 / Validation failed: amount must be > 0'); return; }
+        if(cur.docKind !== 'online' && grn_validation.amount <= 0){ toast('⚠️ 验证失败：金额必须 > 0 / Validation failed: amount must be > 0'); return; }   // online (Shopee) parcels carry no amount by design
         if(grn_validation.lines.length === 0){ toast('⚠️ 验证失败：没有货品 / Validation failed: no items'); return; }
         // 检查发票号重复 / Check duplicate invoice
         const dup_check = (S.receipts || []).find(r => r.id !== cur.id && r.status === 'submitted' && String(r.docNo || '').toUpperCase() === String(cur.docNo || '').toUpperCase());
