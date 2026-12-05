@@ -560,7 +560,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-05.362';
+const APP_BUILD = '2026-12-05.363';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -9417,8 +9417,18 @@ function skuMatch(x, q){
 function skuBarcodeText(x, max){ const a = skuBarcodes(x); if(!a.length) return ''; const shown = a.slice(0, max||2).join(' · '); return a.length > (max||2) ? shown + ' +' + (a.length-(max||2)) : shown; }
 function lineExtra(l){ return [l.ai && l.ai.blind && Number(l.ai.blind.first) !== (Number(l.qty) || -(Number(l.returned) || 0)) ? t('recv_blind_first') + ' ' + l.ai.blind.first : '', l.amount!=null&&l.amount!==''?'RM '+Number(l.amount).toFixed(2):'', l.ai?'AI ✓':'', l.returned?`${t('recv_qty_returned')} ${l.returned}`:'', l.short?`${t('recv_qty_short')} ${l.short}`:'', l.damaged?`${t('recv_qty_damaged')} ${l.damaged}`:'', l.expiry?`${t('recv_exp')} ${l.expiry}`:''].filter(Boolean).join(' · '); }
 function skuPending(s){ return !!(s && s.pendingCode && !s.code); }
+/* 5 Dec (Joanne, P5 Cafe): the retail and the F&B AutoCount books use the same item code for DIFFERENT items (121735 = AEI bun in F&B, D'LEKIR drink in retail).
+   A few sku rows carry the F&B identity in sku.fnb {name, unit, barcode, barcodes}; an F&B store (BR24, BR26) sees that name, so the picker matches its POS and AutoCount. */
+const fnbSkuCache = new WeakMap();
+function skuForBranch(s, branch){
+  if(!s || !s.fnb || branchEntity(branch) !== 'FNB') return s;
+  let v = fnbSkuCache.get(s);
+  if(!v){ v = Object.assign({}, s, {name: s.fnb.name || s.name, unit: s.fnb.unit || s.unit, barcode: s.fnb.barcode || '', barcodes: Array.isArray(s.fnb.barcodes) ? s.fnb.barcodes : []}); fnbSkuCache.set(s, v); }
+  return v;
+}
 function activeSkus(branch, forReceiving){
   return S.skus.filter(s => s.active !== false && skuSoldAt(s, branch) && (forReceiving || (!s.receiveOnly && !skuPending(s))))
+               .map(s => skuForBranch(s, branch))
                .sort((a,b)=>(a.category||'~').localeCompare(b.category||'~') || (a.name||'').localeCompare(b.name||''));
 }
 function draftRequestFor(branch){
