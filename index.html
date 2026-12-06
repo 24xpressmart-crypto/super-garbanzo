@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.365';
+const APP_BUILD = '2026-12-06.366';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19166,6 +19166,8 @@ function appsDataGroups(){
   } else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')){   // same rule as dayRepCard
     sales.push(T('d_today', 'chart', 'c-green', () => openDayReport(mb)));
   }
+  if(adm) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(null)));   // patch 271
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(mb)));
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
     stock.push(T('d_zero', 'alert', 'c-amber', () => openZeroSheet(sb), {count: zeroRows(sb).length}));
@@ -19174,6 +19176,8 @@ function appsDataGroups(){
     stock.push(T('d_ccres', 'check', 'c-blue', () => appsHash('order', () => { S.orderTab = 'count'; })));
     stock.push(T('d_review', 'chart', 'c-teal', () => appsHash('order', () => { S.orderTab = 'review'; })));
   }
+  if(sb || adm) stock.push(T('d_hilo', 'box', 'c-purple', () => openStockHilo(sb)));   // patch 271
+  if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
   if(adm){   // the Daily exceptions chips (HQ only)
     till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
     till.push(T('d_posi', 'alert', 'c-orange', () => openPosIntegrity(), {label: t('posi_title'), kwKeys: ['posi_title']}));
@@ -19190,6 +19194,145 @@ function appsDataGroups(){
   }
   return [['sales', sales], ['stock', stock], ['till', till], ['staff', staff], ['appuse', appuse]]
     .map(([id, tl]) => ({id: 'd_' + id, seg: 'data', title: t('dg_' + id), sub: '', tiles: tl}));
+}
+/* ---------- patch 271 (6 Dec 2026): 3 new Data reports (owner "do the next round: fill rate, basket by hour, high/low stock")
+   Server: patch271_data_reports.sql (read-only functions supplier_fill_rate, basket_by_hour, stock_hilo). Nothing here writes data.
+   - Fill rate: no PO data exists yet, so it is "paper qty vs counted qty" on App receiving lines. A line short more than 3 x what came
+     is shown as "check keying" and left out of the %.
+   - Basket by hour: receipts + basket by weekday for every store; sales by hour only where the POS hourly file is loaded (BR26 today).
+   - High / low stock: AutoCount book qty vs 28-day POS sales. Blind-count stores: staff see the list without the book qty. */
+const P271_I18N = {
+  zh:{d_fill:'供应商到货率', fr_sup:'供应商', p271_none:'没有资料。', d_basket:'时段客单', d_hilo:'高低库存',
+      fr_hint:'收货时：单据数量 vs 实点数量（还没有采购单数据）。', fr_lines:'行', fr_full:'到齐', fr_short:'短少行', fr_check:'要查输入', fr_check_hint:'短少比实到多 3 倍以上 = 多数是输入错，不算进 %。', fr_qty:'数量到货', fr_none:'这段时间没有收货记录。', fr_days:'天',
+      bh_hint:'每天平均。客单 = 销售 ÷ 单数。', bh_rcp:'单数/天', bh_sales:'销售/天', bh_basket:'客单', bh_hours:'每小时销售（平均每天）', bh_no_hours:'这家店还没有每小时数据（现在只有 BR26 有）。', bh_hourly:'有每小时', bh_wd:'星期',
+      hl_low:'快卖完', hl_high:'太多', hl_dead:'不动', hl_low_hint:'28 天里至少 7 天有卖，库存不够 2 天。负数 = 账不对，请点货。', hl_high_hint:'库存够卖 60 天以上，最多的排前面。', hl_dead_hint:'有库存，28 天都没卖（任何单位）。', hl_qty:'账面', hl_pd:'每天卖', hl_days:'够几天', hl_blind:'这家店是盲点货店，不显示账面数量。', hl_asof:'账面日期', hl_below0:'账面是负数', hl_store:'门店', hl_more:'只显示前 80 个'},
+  en:{d_fill:'Supplier fill rate', fr_sup:'Supplier', p271_none:'No data.', d_basket:'Basket by hour', d_hilo:'High / low stock',
+      fr_hint:'At receiving: paper qty vs counted qty (no PO data yet).', fr_lines:'Lines', fr_full:'Full', fr_short:'Short lines', fr_check:'Check keying', fr_check_hint:'Short more than 3 x what came = mostly a keying error, left out of the %.', fr_qty:'Qty in', fr_none:'No receiving in this period.', fr_days:'days',
+      bh_hint:'Average per day. Basket = sales ÷ receipts.', bh_rcp:'Receipts/day', bh_sales:'Sales/day', bh_basket:'Basket', bh_hours:'Sales by hour (average day)', bh_no_hours:'No hourly data for this store yet (only BR26 has it now).', bh_hourly:'hourly', bh_wd:'Day',
+      hl_low:'Running low', hl_high:'Too much', hl_dead:'Not moving', hl_low_hint:'Sold on 7+ of 28 days, under 2 days left. Below zero = book is wrong, please count.', hl_high_hint:'Enough for 60+ days, biggest pile first.', hl_dead_hint:'In stock, no sale in 28 days (any unit).', hl_qty:'Book', hl_pd:'Per day', hl_days:'Days', hl_blind:'Blind-count store: the book qty is not shown.', hl_asof:'Book date', hl_below0:'book below zero', hl_store:'Store', hl_more:'First 80 only'},
+  ms:{d_fill:'Kadar penghantaran pembekal', fr_sup:'Pembekal', p271_none:'Tiada data.', d_basket:'Bakul ikut jam', d_hilo:'Stok tinggi / rendah',
+      fr_hint:'Semasa terima: kuantiti kertas vs kuantiti dikira (tiada data PO lagi).', fr_lines:'Baris', fr_full:'Penuh', fr_short:'Baris kurang', fr_check:'Semak taipan', fr_check_hint:'Kurang lebih 3 x yang sampai = biasanya salah taip, tidak dikira dalam %.', fr_qty:'Kuantiti masuk', fr_none:'Tiada penerimaan dalam tempoh ini.', fr_days:'hari',
+      bh_hint:'Purata sehari. Bakul = jualan ÷ resit.', bh_rcp:'Resit/hari', bh_sales:'Jualan/hari', bh_basket:'Bakul', bh_hours:'Jualan ikut jam (purata sehari)', bh_no_hours:'Belum ada data ikut jam untuk kedai ini (hanya BR26 sekarang).', bh_hourly:'ikut jam', bh_wd:'Hari',
+      hl_low:'Hampir habis', hl_high:'Terlalu banyak', hl_dead:'Tidak bergerak', hl_low_hint:'Dijual 7+ daripada 28 hari, kurang 2 hari lagi. Bawah sifar = buku salah, sila kira.', hl_high_hint:'Cukup 60+ hari, timbunan terbesar dahulu.', hl_dead_hint:'Ada stok, tiada jualan 28 hari (semua unit).', hl_qty:'Buku', hl_pd:'Sehari', hl_days:'Hari', hl_blind:'Kedai kiraan buta: kuantiti buku tidak ditunjuk.', hl_asof:'Tarikh buku', hl_below0:'buku bawah sifar', hl_store:'Kedai', hl_more:'80 pertama sahaja'},
+};
+Object.keys(P271_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P271_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P271_I18N[l][k]; }); });
+const p271Num = (v, d) => v == null || !isFinite(Number(v)) ? '—' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0});
+const p271Td = (v, left) => `<td style="text-align:${left ? 'left' : 'right'}; padding:4px 3px; ${left ? '' : 'white-space:nowrap;'}">${v}</td>`;
+const p271Th = (v, left) => `<th style="text-align:${left ? 'left' : 'right'}; padding:4px 3px; font-weight:600;">${v}</th>`;
+const p271Tbl = (head, rows) => `<div style="overflow-x:auto;"><table style="border-collapse:collapse; width:100%; font-size:12.5px; font-variant-numeric:tabular-nums;"><tr style="color:var(--ink-soft);">${head}</tr>${rows}</table></div>`;
+const p271Empty = msg => el(`<div class="empty">${ICONS.check}<div>${esc(msg)}</div></div>`);
+function p271Chips(body, opts, cur, onPick){   // one chip row; returns a setter
+  const row = el('<div class="chiprow" style="margin-bottom:8px;"></div>'), cs = [];
+  opts.forEach(([k, label]) => { const c = el(`<button class="chip">${esc(label)}</button>`); c.onclick = () => { set(k); onPick(k); }; cs.push([k, c]); row.appendChild(c); });
+  const set = k => cs.forEach(([ck, c]) => c.classList.toggle('on', ck === k));
+  set(cur); body.appendChild(row); return {row, set, chip: k => (cs.find(x => x[0] === k) || [])[1]};
+}
+function p271Stores(){ return branchList().filter(b => /^BR\d+$/.test(b)); }
+
+// 1. Supplier fill rate (HQ: all stores; manager: own stores, the server checks)
+function openFillRate(){
+  const body = el('<div></div>'), box = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  let days = 90;
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('supplier_fill_rate', {p_days: days, p_branch: null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const su = (r && Array.isArray(r.suppliers)) ? r.suppliers : [];
+      if(!su.length){ box.appendChild(p271Empty(t('fr_none'))); return; }
+      const pill = p => p == null ? '<span class="pill n">—</span>' : `<span class="pill ${p >= 98 ? 'ok' : (p >= 90 ? 'warn' : 'critical')}">${p271Num(p, 1)}%</span>`;
+      const trs = su.map((x, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)}</div>`, true)}${p271Td(p271Num(x.lines))}${p271Td(pill(x.fill_pct))}${p271Td(p271Num(x.short_lines))}${p271Td(x.check_lines ? `<span class="pill warn">${p271Num(x.check_lines)}</span>` : '0')}</tr>`
+        + `<tr class="fr-det" data-d="${i}" style="display:none;"><td colspan="5" style="padding:2px 3px 8px;"></td></tr>`).join('');
+      const tb = el(`<div><p class="hint" style="margin:0 0 6px;">${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('fr_hint'))}</p>${p271Tbl(p271Th(esc(t('fr_sup')), true) + p271Th(esc(t('fr_lines'))) + p271Th(esc(t('fr_full'))) + p271Th(esc(t('fr_short'))) + p271Th(esc(t('fr_check'))), trs)}<p class="hint" style="margin:6px 0 0;">${esc(t('fr_check_hint'))}</p></div>`);
+      tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => {
+        const i = Number(tr.getAttribute('data-i')), d = tb.querySelector(`tr[data-d="${i}"]`), x = su[i];
+        if(d.style.display !== 'none'){ d.style.display = 'none'; return; }
+        const sh = Array.isArray(x.shorts) ? x.shorts : [];
+        d.firstChild.innerHTML = `<div class="hint" style="margin:0 0 3px;">${esc(t('fr_qty'))}: ${x.qty_pct == null ? '—' : p271Num(x.qty_pct, 1) + '%'}</div>`
+          + (sh.length ? sh.map(s => `<div style="font-size:12px; padding:2px 0; border-top:1px dashed var(--border,#DAD9D2);">${esc(dayRepDate(s.d))} · ${esc(s.b || '')} · ${esc(s.item || '')}<br><b>${p271Num(s.got, 0)}</b> ${esc(s.uom || '')} / −${p271Num(s.short, 0)}${Number(s.bad) ? ' / ✕' + p271Num(s.bad, 0) : ''}${s.check ? ` <span class="pill warn">${esc(t('fr_check'))}</span>` : ''}</div>`).join('') : '');
+        d.style.display = '';
+      }; });
+      box.appendChild(tb);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  p271Chips(body, [[30, '30 ' + t('fr_days')], [90, '90 ' + t('fr_days')], [180, '180 ' + t('fr_days')]], days, k => { days = k; load(); });
+  body.appendChild(box);
+  openSheet(t('d_fill'), body);
+  load();
+}
+
+// 2. Basket by hour (HQ: all stores, tap one; manager: own store)
+function openBasketHour(branch){
+  const body = el('<div></div>'), box = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  body.appendChild(box);
+  openSheet(t('d_basket') + (branch ? ' · ' + branch : ''), body);
+  const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+  rpc('basket_by_hour', {p_branch: branch || null, p_days: 28}).then(r => {
+    if(seq !== S.p271Seq) return;
+    box.innerHTML = '';
+    if(r && Array.isArray(r.stores)){   // HQ list
+      if(!r.stores.length){ box.appendChild(p271Empty(t('p271_none'))); return; }
+      const trs = r.stores.map(x => `<tr data-br="${esc(x.b)}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td('<b>' + esc(x.b) + '</b>' + (x.hourly ? ` <span class="pill ok">${esc(t('bh_hourly'))}</span>` : ''), true)}${p271Td(p271Num(x.rcp_day))}${p271Td(p271Num(x.rm_day))}${p271Td(p271Num(x.basket, 2))}</tr>`).join('');
+      const tb = el(`<div><p class="hint" style="margin:0 0 6px;">${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('bh_hint'))}</p>${p271Tbl(p271Th('', true) + p271Th(esc(t('bh_rcp'))) + p271Th(esc(t('bh_sales')) + ' RM') + p271Th(esc(t('bh_basket')) + ' RM'), trs)}</div>`);
+      tb.querySelectorAll('[data-br]').forEach(tr => { tr.onclick = () => { const b = tr.getAttribute('data-br'); closeSheet(); setTimeout(() => openBasketHour(b), 150); }; });
+      box.appendChild(tb); return;
+    }
+    const wk = (r && Array.isArray(r.weekdays)) ? r.weekdays : [], hr = (r && Array.isArray(r.hours)) ? r.hours : [];
+    if(!wk.length && !hr.length){ box.appendChild(p271Empty(t('p271_none'))); return; }
+    const wdName = n => { try{ return new Date(Date.UTC(2026, 10, 1 + n)).toLocaleDateString(S.lang === 'zh' ? 'zh-CN' : (S.lang === 'ms' ? 'ms-MY' : 'en-GB'), {weekday: 'short', timeZone: 'UTC'}); }catch(e){ return String(n); } };   // 2 Nov 2026 = Monday
+    const top = Math.max(...wk.map(x => Number(x.rm_day) || 0), 1);
+    const trs = wk.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);${Number(x.rm_day) === top ? ' font-weight:800;' : ''}">${p271Td(esc(wdName(x.wd)) + ` <span class="hint">(${p271Num(x.days)})</span>`, true)}${p271Td(p271Num(x.rcp_day))}${p271Td(p271Num(x.rm_day))}${p271Td(p271Num(x.basket, 2))}</tr>`).join('');
+    box.appendChild(el(`<div><p class="hint" style="margin:0 0 6px;">${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('bh_hint'))}</p>${p271Tbl(p271Th(esc(t('bh_wd')), true) + p271Th(esc(t('bh_rcp'))) + p271Th(esc(t('bh_sales')) + ' RM') + p271Th(esc(t('bh_basket')) + ' RM'), trs)}</div>`));
+    const hb = el(`<div style="margin-top:12px;"><div style="font-weight:700; margin-bottom:4px;">${esc(t('bh_hours'))}</div></div>`);
+    if(!hr.length) hb.appendChild(el(`<p class="hint">${esc(t('bh_no_hours'))}</p>`));
+    else {
+      const mx = Math.max(...hr.map(x => Number(x.rm_day) || 0), 1);
+      hb.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(dayRepDate(r.hour_from))} – ${esc(dayRepDate(r.hour_to))}</p>`));
+      hr.forEach(x => hb.appendChild(el(`<div style="display:flex; align-items:center; gap:6px; font-size:12px; font-variant-numeric:tabular-nums; margin:1px 0;"><span style="width:38px; text-align:right;">${String(x.h).padStart(2, '0')}:00</span><span style="flex:1; background:var(--border,#DAD9D2); border-radius:3px; height:12px; overflow:hidden;"><span style="display:block; height:100%; width:${Math.max(1, Math.round(100 * (Number(x.rm_day) || 0) / mx))}%; background:var(--accent,#2f6b4f);"></span></span><span style="width:64px; text-align:right;">${p271Num(x.rm_day)}</span><span style="width:40px; text-align:right;" class="hint">${p271Num(x.share, 0)}%</span></div>`)));
+    }
+    box.appendChild(hb);
+  }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+}
+
+// 3. High / low stock (staff + manager: own store; HQ: pick a store)
+function openStockHilo(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), kind = 'low';
+  if(adm){
+    const stores = p271Stores(); if(!br) br = stores.includes('BR19') ? 'BR19' : (stores[0] || '');
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {   // few staff loaded on this phone: take the store list from POS days
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      const all = [...new Set(stores.concat(more))].sort(); if(!br && all.length){ br = all.includes('BR19') ? 'BR19' : all[0]; load(); } fillDd(all);
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  const labels = {low: t('hl_low'), high: t('hl_high'), dead: t('hl_dead')};
+  const ch = p271Chips(body, [['low', labels.low], ['high', labels.high], ['dead', labels.dead]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    if(!br){ box.innerHTML = ''; box.appendChild(p271Empty(t('p271_none'))); return; }
+    rpc('stock_hilo', {p_branch: br, p_kind: kind}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const c = (r && r.counts) || null;
+      if(c) ['low', 'high', 'dead'].forEach(k => { const b = ch.chip(k); if(b) b.textContent = labels[k] + ' ' + p271Num(c[k]); });
+      const it = (r && Array.isArray(r.items)) ? r.items : [];
+      const head = `<p class="hint" style="margin:0 0 6px;">${esc(br)} · ${esc(t('hl_asof'))} ${esc(r && r.as_of ? dayRepDate(r.as_of) : '—')} · ${esc(t('hl_' + kind + '_hint'))}${kind === 'low' && c && c.below_zero ? ` <span class="pill critical">${p271Num(c.below_zero)} ${esc(t('hl_below0'))}</span>` : ''}</p>`
+        + (r && r.blind ? `<p class="hint" style="margin:0 0 6px;">${esc(t('hl_blind'))}</p>` : '');
+      if(!it.length){ box.appendChild(el(head)); box.appendChild(p271Empty(t('p271_none'))); return; }
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(x.uom || '')}${x.last_sold ? ' · ' + esc(dayRepDate(x.last_sold)) : ''}</div>`, true)}${p271Td(x.qty == null ? '—' : `<span${Number(x.qty) < 0 ? ' style="color:var(--critical,#c0392b); font-weight:700;"' : ''}>${p271Num(x.qty)}</span>`)}${p271Td(p271Num(x.per_day, 1))}${p271Td(x.days == null ? '—' : p271Num(x.days, 1))}</tr>`).join('');
+      box.appendChild(el(`<div>${head}${p271Tbl(p271Th('', true) + p271Th(esc(t('hl_qty'))) + p271Th(esc(t('hl_pd'))) + p271Th(esc(t('hl_days'))), trs)}${c && c[kind] > it.length ? `<p class="hint" style="margin:6px 0 0;">${esc(t('hl_more'))}</p>` : ''}</div>`));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_hilo'), body);
+  load();
 }
 function notifIcon(id){
   const p=String(id).split(':')[0];
