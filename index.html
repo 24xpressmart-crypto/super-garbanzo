@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.368';
+const APP_BUILD = '2026-12-06.369';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19170,6 +19170,7 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(mb)));
   if(adm) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(null)));   // patch 272
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(mb)));
+  if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
     stock.push(T('d_zero', 'alert', 'c-amber', () => openZeroSheet(sb), {count: zeroRows(sb).length}));
@@ -19453,6 +19454,53 @@ function openPriceCheck(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_price'), body);
+  load();
+}
+/* ---------- patch 274 (6 Dec 2026): margin report (owner "next margin"), HQ only.
+   Server: patch274_margin.sql (read-only margin_report) + acc.item_avg_cost, the AutoCount weighted-average purchase
+   cost per item loaded by accounting/po/avg_cost.js. Nothing here writes data. */
+const P274_I18N = {
+  zh:{d_margin:'毛利报表', mg_hint:'毛利 = POS 净销售 − 卖出数量 × 平均进价（AutoCount 全部进货单的加权平均）。不算 E-PAY、充值、礼券、开销。', mg_gp:'赚最多', mg_low:'毛利最低', mg_loss:'低于成本', mg_nocost:'没有进价', mg_sales:'销售', mg_cost:'成本', mg_gpcol:'毛利', mg_pct:'毛利%', mg_avg:'平均进价', mg_nocost_rm:'没有进价的销售（不算毛利%）', mg_skip:'不算（E-PAY、充值、礼券、开销）', mg_check:'单位可能不对', mg_store:'店', mg_qty:'卖出', mg_low_hint:'只看卖 RM 50 以上的货。', mg_nocost_hint:'AutoCount 没有这个货的进货单（例如熟食、新货），所以算不到毛利。'},
+  en:{d_margin:'Margin report', mg_hint:'Margin = POS net sales − qty sold × average cost (weighted average of all AutoCount purchase invoices). E-PAY, reloads, vouchers and expenses left out.', mg_gp:'Most profit', mg_low:'Lowest margin', mg_loss:'Below cost', mg_nocost:'No cost', mg_sales:'Sales', mg_cost:'Cost', mg_gpcol:'Profit', mg_pct:'Margin', mg_avg:'Avg cost', mg_nocost_rm:'Sales with no cost (not in margin %)', mg_skip:'Left out (E-PAY, reloads, vouchers, expenses)', mg_check:'unit may be wrong', mg_store:'Store', mg_qty:'Sold', mg_low_hint:'Only items that sold RM 50 or more.', mg_nocost_hint:'No AutoCount purchase invoice for these items (e.g. cooked food, new items), so no margin.'},
+  ms:{d_margin:'Laporan margin', mg_hint:'Margin = jualan bersih POS − kuantiti dijual × kos purata (purata wajaran semua invois belian AutoCount). E-PAY, tambah nilai, baucar dan perbelanjaan tidak dikira.', mg_gp:'Untung terbanyak', mg_low:'Margin terendah', mg_loss:'Bawah kos', mg_nocost:'Tiada kos', mg_sales:'Jualan', mg_cost:'Kos', mg_gpcol:'Untung', mg_pct:'Margin', mg_avg:'Kos purata', mg_nocost_rm:'Jualan tanpa kos (tidak dalam margin %)', mg_skip:'Tidak dikira (E-PAY, tambah nilai, baucar, perbelanjaan)', mg_check:'unit mungkin salah', mg_store:'Kedai', mg_qty:'Dijual', mg_low_hint:'Hanya barang yang jual RM 50 ke atas.', mg_nocost_hint:'Tiada invois belian AutoCount untuk barang ini (cth. makanan masak, barang baru), jadi tiada margin.'},
+};
+Object.keys(P274_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P274_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P274_I18N[l][k]; }); });
+function openMargin(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', days = 28, sort = 'gp';
+  const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+  const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+  fillDd(p271Stores());
+  dd.onchange = e => { br = e.target.value; load(); };
+  body.appendChild(sel);
+  p271Chips(body, [[7, '7 ' + t('fr_days')], [28, '28 ' + t('fr_days')], [90, '90 ' + t('fr_days')]], days, k => { days = k; load(); });
+  p271Chips(body, [['gp', t('mg_gp')], ['low', t('mg_low')], ['loss', t('mg_loss')], ['nocost', t('mg_nocost')]], sort, k => { sort = k; load(); });
+  body.appendChild(box);
+  const pct = v => v == null ? '—' : `<span style="color:${Number(v) < 0 ? 'var(--critical,#c0392b)' : 'inherit'};">${p271Num(v, 1)}%</span>`;
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('margin_report', {p_branch: br || null, p_days: days, p_sort: sort}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const tt = r && r.totals, it = (r && Array.isArray(r.items)) ? r.items : [], st = (r && Array.isArray(r.stores)) ? r.stores : [];
+      if(!tt){ box.appendChild(p271Empty(t('p271_none'))); return; }
+      if(st.length) fillDd([...new Set(p271Stores().concat(st.map(s => String(s.b || '').toUpperCase())))].sort());
+      let h = `<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('mg_hint'))}</p>`
+        + p271Tbl(p271Th(esc(t('mg_sales')) + ' RM', true) + p271Th(esc(t('mg_cost'))) + p271Th(esc(t('mg_gpcol'))) + p271Th(esc(t('mg_pct'))),
+            `<tr style="border-top:1px solid var(--border,#DAD9D2); font-weight:800;">${p271Td(p271Num(tt.rm_cost, 2), true)}${p271Td(p271Num(tt.cost, 2))}${p271Td(p271Num(tt.gp, 2))}${p271Td(pct(tt.gp_pct))}</tr>`)
+        + `<p class="hint" style="margin:6px 0 0;">${esc(t('mg_nocost_rm'))}: RM ${p271Num(tt.no_cost_rm, 2)} · ${esc(t('mg_skip'))}: RM ${p271Num(tt.skipped_rm, 2)}</p>`;
+      if(st.length) h += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('mg_store'))}</p>` + p271Tbl(p271Th(esc(t('mg_store')), true) + p271Th(esc(t('mg_sales'))) + p271Th(esc(t('mg_gpcol'))) + p271Th(esc(t('mg_pct'))),
+        st.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.b) + '</b>', true)}${p271Td(p271Num(s.rm, 2))}${p271Td(p271Num(s.gp, 2))}${p271Td(pct(s.gp_pct))}</tr>`).join(''));
+      h += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('mg_' + sort))}</p>` + (sort === 'low' ? `<p class="hint" style="margin:0 0 6px;">${esc(t('mg_low_hint'))}</p>` : sort === 'nocost' ? `<p class="hint" style="margin:0 0 6px;">${esc(t('mg_nocost_hint'))}</p>` : '');
+      const nc = sort === 'nocost';
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(t('mg_qty'))} ${p271Num(x.qty, 1)}${x.avg_cost != null ? ' · ' + esc(t('mg_avg')) + ' ' + p271Num(x.avg_cost, 4) : ''}${x.check ? ` <span class="pill warn">${esc(t('mg_check'))}</span>` : ''}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${nc ? '' : p271Td(p271Num(x.gp, 2)) + p271Td(pct(x.gp_pct))}</tr>`).join('');
+      if(it.length) h += p271Tbl(p271Th('', true) + p271Th(esc(t('mg_sales'))) + (nc ? '' : p271Th(esc(t('mg_gpcol'))) + p271Th(esc(t('mg_pct')))), trs) + (it.length >= 100 ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more'))}</p>` : '');
+      box.appendChild(el('<div>' + h + '</div>'));
+      if(!it.length) box.appendChild(p271Empty(t('p271_none')));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_margin'), body);
   load();
 }
 function notifIcon(id){
