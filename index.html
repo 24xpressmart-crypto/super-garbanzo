@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.367';
+const APP_BUILD = '2026-12-06.368';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19180,6 +19180,8 @@ function appsDataGroups(){
   }
   if(sb || adm) stock.push(T('d_hilo', 'box', 'c-purple', () => openStockHilo(sb)));   // patch 271
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
+  stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
+  if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm){   // the Daily exceptions chips (HQ only)
     till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
     till.push(T('d_posi', 'alert', 'c-orange', () => openPosIntegrity(), {label: t('posi_title'), kwKeys: ['posi_title']}));
@@ -19386,6 +19388,71 @@ function openAbc(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_abc') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* ---------- patch 273 (6 Dec 2026): Data page round 4 (owner "do the next round"): the 2 gaps left on the comparison list.
+   Server: patch273_lookup_pricecheck.sql (read-only functions stock_lookup, price_check). Nothing here writes data.
+   - Stock lookup (everyone): find an item, see book qty in every store + 28-day sales per day. Blind-count stores: book qty hidden for non-HQ.
+   - Price check (HQ only): latest supplier price vs selling price and real POS price; below cost / margin under 10%. */
+const P273_I18N = {
+  zh:{d_lookup:'库存查询', lk_ph:'货号、条码或货名（2 个字以上）', lk_go:'查', lk_hint:'账面库存（AutoCount）+ 最近 28 天每天卖几个。', lk_none:'找不到这个货。', lk_total:'账面合计', lk_loc:'地点', lk_more:'只显示前 20 个货，请打多几个字。',
+      d_price:'低于进价检查', pc_below:'低于进价', pc_thin:'毛利少于 10%', pc_hint:'最后一次进价（任何供应商）vs 卖价和 POS 实卖价（最近 28 天，全部门店）。不算香烟、E-PAY、充值、礼券、开销。', pc_cost:'进价', pc_price:'卖价', pc_pos:'实卖', pc_qty:'28 天卖', pc_margin:'毛利', pc_loss:'估计亏', pc_loss_hint:'估计亏 = (进价 − 实卖价) × 28 天卖的数量，用最后进价算。', pc_unit:'单位可能不对', pc_sold:'有卖', pc_total_loss:'28 天估计亏'},
+  en:{d_lookup:'Stock lookup', lk_ph:'Item code, barcode or name (2+ letters)', lk_go:'Find', lk_hint:'Book stock (AutoCount) + sold per day over the last 28 days.', lk_none:'No item found.', lk_total:'Book total', lk_loc:'Place', lk_more:'First 20 items only; type more words.',
+      d_price:'Below-cost check', pc_below:'Below cost', pc_thin:'Margin under 10%', pc_hint:'Last purchase price (any supplier) vs selling price and real POS price (last 28 days, all stores). Tobacco, E-PAY, reloads, vouchers and expenses left out.', pc_cost:'Cost', pc_price:'Price', pc_pos:'POS', pc_qty:'Sold 28d', pc_margin:'Margin', pc_loss:'Est. loss', pc_loss_hint:'Est. loss = (cost − POS price) × qty sold in 28 days, at the last cost.', pc_unit:'unit may be wrong', pc_sold:'selling', pc_total_loss:'Est. loss 28 days'},
+  ms:{d_lookup:'Semak stok', lk_ph:'Kod, kod bar atau nama barang (2+ huruf)', lk_go:'Cari', lk_hint:'Stok buku (AutoCount) + jualan sehari 28 hari lepas.', lk_none:'Barang tidak dijumpai.', lk_total:'Jumlah buku', lk_loc:'Tempat', lk_more:'20 barang pertama sahaja; taip lebih perkataan.',
+      d_price:'Semak bawah kos', pc_below:'Bawah kos', pc_thin:'Margin bawah 10%', pc_hint:'Harga belian terakhir (mana-mana pembekal) vs harga jual dan harga POS sebenar (28 hari, semua kedai). Rokok, E-PAY, tambah nilai, baucar dan perbelanjaan tidak dikira.', pc_cost:'Kos', pc_price:'Harga', pc_pos:'POS', pc_qty:'Jual 28h', pc_margin:'Margin', pc_loss:'Anggaran rugi', pc_loss_hint:'Anggaran rugi = (kos − harga POS) × kuantiti dijual 28 hari, ikut kos terakhir.', pc_unit:'unit mungkin salah', pc_sold:'dijual', pc_total_loss:'Anggaran rugi 28 hari'},
+};
+Object.keys(P273_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P273_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P273_I18N[l][k]; }); });
+function openStockLookup(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  const bar = el(`<form style="display:flex; gap:6px; margin-bottom:8px;"><input type="search" autocomplete="off" style="flex:1; min-width:0;" placeholder="${esc(t('lk_ph'))}"><button class="btn" type="submit">${esc(t('lk_go'))}</button></form>`);
+  const inp = bar.querySelector('input');
+  bar.onsubmit = e => { e.preventDefault(); go(); };
+  body.appendChild(bar); body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('lk_hint'))}</p>`)); body.appendChild(box);
+  const go = () => {
+    const q = inp.value.trim(); if(q.length < 2) return;
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('stock_lookup', {p_q: q}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const it = (r && Array.isArray(r.items)) ? r.items : [];
+      if(!it.length){ box.appendChild(p271Empty(t('lk_none'))); return; }
+      it.forEach(x => {
+        const st = Array.isArray(x.stores) ? x.stores : [];
+        const trs = st.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.loc) + '</b>' + (s.last_sold ? `<div class="hint" style="margin:0;">${esc(dayRepDate(s.last_sold))}</div>` : ''), true)}${p271Td(s.qty == null ? '—' : `<span${Number(s.qty) < 0 ? ' style="color:var(--critical,#c0392b); font-weight:700;"' : ''}>${p271Num(s.qty)}</span>`)}${p271Td(p271Num(s.per_day, 1))}${p271Td(s.days == null ? '—' : p271Num(s.days, 1))}</tr>`).join('');
+        box.appendChild(el(`<div style="margin:0 0 12px;"><div style="font-weight:700;">${esc(x.name || x.code)}</div><div class="hint" style="margin:0 0 4px;">${esc(x.code)} · ${esc(x.uom || '')}${x.price != null ? ' · RM ' + p271Num(x.price, 2) : ''} · ${esc(t('lk_total'))} ${p271Num(x.total)}</div>`
+          + (st.length ? p271Tbl(p271Th(esc(t('lk_loc')), true) + p271Th(esc(t('hl_qty'))) + p271Th(esc(t('hl_pd'))) + p271Th(esc(t('hl_days'))), trs) : `<p class="hint">${esc(t('p271_none'))}</p>`) + '</div>'));
+      });
+      if(it.length >= 20) box.appendChild(el(`<p class="hint">${esc(t('lk_more'))}</p>`));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_lookup'), body);
+  setTimeout(() => { try{ inp.focus(); }catch(e){} }, 200);
+}
+function openPriceCheck(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let kind = 'below';
+  const labels = {below: t('pc_below'), thin: t('pc_thin')};
+  const ch = p271Chips(body, [['below', labels.below], ['thin', labels.thin]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('price_check', {p_kind: kind}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const c = (r && r.counts) || {}, it = (r && Array.isArray(r.items)) ? r.items : [];
+      ['below', 'thin'].forEach(k => { const b = ch.chip(k); if(b) b.textContent = labels[k] + ' ' + p271Num(c[k]); });
+      const head = `<p class="hint" style="margin:0 0 6px;">${esc(dayRepDate(r.sales_from))} – ${esc(dayRepDate(r.sales_to))} · ${esc(t('pc_hint'))}</p>`
+        + (kind === 'below' ? `<p style="margin:0 0 6px;"><span class="pill critical">${esc(t('pc_total_loss'))}: RM ${p271Num(c.loss_28d, 2)}</span> <span class="hint">${p271Num(c.below_sold)} ${esc(t('pc_sold'))}</span></p>` : '');
+      if(!it.length){ box.appendChild(el(head)); box.appendChild(p271Empty(t('p271_none'))); return; }
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(x.uom || '')} · ${esc(x.supplier || '')} ${esc(x.doc_no || '')} · ${esc(dayRepDate(x.doc_date))}${x.unit_flag ? ` <span class="pill warn">${esc(t('pc_unit'))}</span>` : ''}</div>`, true)}${p271Td(p271Num(x.cost, 2))}${p271Td(p271Num(x.price, 2))}${p271Td(x.pos_price == null ? '—' : p271Num(x.pos_price, 2))}${p271Td(x.qty_28d == null ? '0' : p271Num(x.qty_28d))}${p271Td(`<span style="color:${Number(x.margin) < 0 ? 'var(--critical,#c0392b)' : 'inherit'};">${p271Num(x.margin, 1)}%</span>`)}${kind === 'below' ? p271Td(Number(x.loss_28d) ? p271Num(x.loss_28d, 2) : '0') : ''}</tr>`).join('');
+      box.appendChild(el(`<div>${head}${p271Tbl(p271Th('', true) + p271Th(esc(t('pc_cost'))) + p271Th(esc(t('pc_price'))) + p271Th(esc(t('pc_pos'))) + p271Th(esc(t('pc_qty'))) + p271Th(esc(t('pc_margin'))) + (kind === 'below' ? p271Th(esc(t('pc_loss'))) : ''), trs)}`
+        + (kind === 'below' ? `<p class="hint" style="margin:6px 0 0;">${esc(t('pc_loss_hint'))}</p>` : '') + (c[kind] > it.length ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more'))}</p>` : '') + '</div>'));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_price'), body);
   load();
 }
 function notifIcon(id){
