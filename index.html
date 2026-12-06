@@ -348,6 +348,8 @@
   .ftile:active .ib{transform:scale(.94);} .ftile .ib{transition:transform .12s;}
   .ftile .lb{font-size:12.5px; font-weight:700; line-height:1.25; text-align:center;}
   .ftile .bd{position:relative;}
+  .ftile .fav{position:absolute; top:-7px; left:-9px; width:24px; height:24px; border-radius:50%; background:var(--paper,#fff); border:1px solid var(--line,#ccc); color:#9a9a9a; font-size:15px; line-height:1; display:flex; align-items:center; justify-content:center;}   /* patch 270: favourites edit */
+  .ftile .fav.on{color:#D99A00; border-color:#D99A00;}
   .ftile .pt{position:absolute; bottom:-6px; left:50%; transform:translateX(-50%); white-space:nowrap; background:linear-gradient(135deg,#B45309,#C2410C 60%,#9D174D); color:#FFFFFF; font-size:10.5px; font-weight:900; line-height:1; padding:3px 6px; border-radius:999px; border:2px solid var(--paper); font-variant-numeric:tabular-nums;}   /* patch 98: points on every function */
   .ftile .cnt{position:absolute; top:-5px; right:-7px; min-width:18px; height:18px; border-radius:9px; background:var(--critical); color:#fff; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; padding:0 5px; border:2px solid var(--paper);}
   .weekgrid{border-collapse:collapse; min-width:560px; font-size:12px; width:100%;}
@@ -560,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-05.364';
+const APP_BUILD = '2026-12-06.365';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -587,6 +589,7 @@ document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState 
 /* ============================ CONFIG ============================ */
 const TABS = [
   {id:'home', label:'nav_home', icon:ICONS.home},
+  {id:'apps', label:'nav_apps', icon:ICONS.grid},   // patch 270 (6 Dec): every function + every report on one page
   {id:'clock', label:'nav_clock', icon:ICONS.clock},
   {id:'tasks', label:'nav_tasks', icon:ICONS.check},
   {id:'stock', label:'nav_stock', icon:ICONS.box},
@@ -2664,7 +2667,7 @@ function renderApp(){
     view.innerHTML = screenMsg(ICONS.cloudOff,t('connecting_title'),t('connecting_body')); return;
   }
   view.innerHTML='';
-  const map={labels:labelsView, itemmaint:itemMaintView, home:homeView, clock:clockView, tasks:tasksView, stock:stockView, order:orderView, receive:receiveView, stockout:stockOutView, online:onlineOrdersView, acc:accView, equip:equipView, me:meView, memos:memosView, audit:auditView, runner:runnerView, exceptions:exceptionsView, material:materialView, guide:guideView};
+  const map={labels:labelsView, itemmaint:itemMaintView, home:homeView, apps:appsView, clock:clockView, tasks:tasksView, stock:stockView, order:orderView, receive:receiveView, stockout:stockOutView, online:onlineOrdersView, acc:accView, equip:equipView, me:meView, memos:memosView, audit:auditView, runner:runnerView, exceptions:exceptionsView, material:materialView, guide:guideView};
   if(S.tab==='order' || S.tab==='receive' || S.tab==='stockout' || S.tab==='online') ensureCatalog();
   view.appendChild((map[S.tab]||homeView)());
   pdpaMaybePrompt();
@@ -18953,7 +18956,8 @@ function helloCard(e, clockedIn, last){
   const card=el(`<div class="hello"><span class="av">${avatarHTML(e)}</span><div class="lr-main"><div class="g">${esc(greet)}，${esc(e.name)}</div><div class="s">${esc(e.homeBranch||'')}${e.homeBranch?' · ':''}${esc(e.jobTitle||(e.role==='admin'?t('role_admin'):e.role==='manager'?t('role_manager'):t('role_staff')))}</div></div><span class="pill ${clockedIn?'ok':'n'}" style="background:rgba(255,255,255,.18); color:#fff; border-color:transparent;">${esc(status)}</span></div>`);
   return card;
 }
-function funcGrid(clockedIn){
+function funcGrid(clockedIn, opts){
+  opts = opts || {};   // patch 270: opts.page = the Apps tab (favourites, recent, Data segment); Home keeps the plain grid
   const e=currentEmployee(); const branch=defaultClockBranch()||e.homeBranch||'';
   const unreadMemos = visibleMemos().filter(m=>!memoIsReadBy(m.id,e.id)).length;
   const scopeIds = isAdmin() ? null : new Set(S.employees.filter(x=>x.homeBranch===myBranch()).map(x=>x.id));
@@ -19019,12 +19023,20 @@ function funcGrid(clockedIn){
   if(snapOn()){ sdocLoad(); tiles.push({k:'snap', icon:'camera', cls:'c-orange', label:t('tile_snap'), count: sdocBadge(), go:()=>openSnap()}); }   // patch 179
   if(claimsOn() || isAdmin()){ claimsLoad(); tiles.push({k:'claims', icon:'inbox', cls:'c-teal', label:t('tile_claims'), count: claimsToDecide().length, go:()=>openClaims()}); }   // patch 178
   tiles.push({k:'help', icon:'book', cls:'c-grey', label:t('tile_help'), go:()=>{ location.hash='#guide'; }});
+  // patch 270: count, expiry and suggested order were reachable only when Home showed a card for them (or deep in the order page)
+  { const sb = appsStoreBranch();
+    if(sb){
+      tiles.push({k:'count', icon:'check', cls:'c-blue', label:t('tile_count'), count: ccRows(sb).length, go:()=>openCountSheet(sb)});
+      tiles.push({k:'riskcount', icon:'alert', cls:'c-amber', label:t('tile_riskcount'), count: ccRows(sb, 'risk').length, go:()=>openCountSheet(sb, 'risk')});
+      tiles.push({k:'fresh', icon:'calendar', cls:'c-red', label:t('tile_fresh'), count: freshDue(sb), go:()=>openFreshSheet(sb)});
+      tiles.push({k:'suggest', icon:'chart', cls:'c-teal', label:t('tile_suggest'), go:()=>appsWhenCatalog(()=>openSuggestSheet(sb))});
+    } }
   const wrap=el('<div></div>');
   wrap.appendChild(secH('grid','c-blue',t('func_title')));
   // every tile belongs to exactly one group; anything new falls into "more"
   const GROUPS = [
     {id:'daily',  keys:['clock','tasks','handover','temp','snap','cashchain']},
-    {id:'goods',  keys:['order','receive','xfer','stockout','prep','material','stock','beer']},
+    {id:'goods',  keys:['order','suggest','receive','xfer','stockout','count','riskcount','fresh','prep','material','stock','beer']},
     {id:'equip',  keys:['equip','fault']},   // patch 149: equipment and repairs have their own group
     {id:'wrong',  keys:['incident','sos']},
     {id:'mine',   keys:['member','leave','punch','swap','claims','memos','learn','help']},
@@ -19032,40 +19044,152 @@ function funcGrid(clockedIn){
   ];
   const placed = new Set(GROUPS.flatMap(g=>g.keys));
   const byKey = Object.fromEntries(tiles.map(tl=>[tl.k, tl]));
-  const groups = GROUPS.map(g=>({id:g.id, tiles:g.keys.map(k=>byKey[k]).filter(Boolean)}))
-                       .concat([{id:'more', tiles:tiles.filter(tl=>!placed.has(tl.k))}])
+  const groups = GROUPS.map(g=>({id:g.id, seg:'apps', title:t('fg_'+g.id), sub:t('fg_'+g.id+'_sub'), tiles:g.keys.map(k=>byKey[k]).filter(Boolean)}))
+                       .concat([{id:'more', seg:'apps', title:t('fg_more'), sub:t('fg_more_sub'), tiles:tiles.filter(tl=>!placed.has(tl.k))}])
+                       .concat(opts.page ? appsDataGroups() : [])   // patch 270: the Data segment (reports), same role rules as where each report already opens
                        .filter(g=>g.tiles.length>0);
+  groups.forEach(g=>g.tiles.forEach(tl=>{ byKey[tl.k] = tl; }));
   // patch 98: points each function earns (patch 68d/68e rules; the most a single action gives)
   const TILE_PTS = {clock:20, tasks:30, handover:10, temp:5, memos:5, fault:15, incident:15, stock:5, order:10, receive:20, xfer:10, stockout:10, material:10, beer:5, equip:15,
                     learn:20, approvals:5, schedule:60, exceptions:10, runner:20, audit: isAdmin() ? 30 : 0};
+  const favs = appsFavGet(), favEdit = !!(opts.page && S.appsFavEdit);
   const mkTile = (tl)=>{
-    const pt = TILE_PTS[tl.k] || 0;
-    const b=el(`<button class="ftile" type="button"><span class="bd">${ib(tl.icon, tl.cls, 'lg')}${tl.count?`<span class="cnt">${tl.count>99?'99+':tl.count}</span>`:''}${pt?`<span class="pt">⭐+${pt}</span>`:''}</span><span class="lb">${esc(tl.label)}</span></button>`);
-    b.onclick=tl.go;
+    const pt = TILE_PTS[tl.k] || 0, isFav = favs.includes(tl.k);
+    const b=el(`<button class="ftile" type="button" data-k="${esc(tl.k)}"><span class="bd">${ib(tl.icon, tl.cls, 'lg')}${tl.count?`<span class="cnt">${tl.count>99?'99+':tl.count}</span>`:''}${pt && !favEdit?`<span class="pt">⭐+${pt}</span>`:''}${favEdit?`<span class="fav ${isFav?'on':''}">${isFav?'★':'☆'}</span>`:''}</span><span class="lb">${esc(tl.label)}</span></button>`);
+    b.setAttribute('data-kw', appsKw(tl));   // patch 270: the find box matches the name in all three languages
+    b.onclick = favEdit ? ()=>{ appsFavToggle(tl.k); renderApp(); } : ()=>{ appsRecentAdd(tl.k); tl.go(); };
     return b;
   };
   // patch 220 (18 Nov): staff had to scroll a long way to find a button. A find box and group jump chips sit at the top and stay in view.
-  const jump=el(`<div class="fjump" style="position:sticky; top:0; z-index:5; background:var(--bg,#f0f1ec); padding:6px 0 8px;"><input type="search" class="fjump-q" placeholder="${esc(t('fj_search_ph'))}" autocomplete="off" style="width:100%; margin-bottom:6px;"><div class="fjump-chips" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:2px;"></div><div class="fjump-none hint" style="display:none;">${esc(t('fj_none'))}</div></div>`);
+  const jump=el(`<div class="fjump" style="position:sticky; top:0; z-index:5; background:var(--bg,#f0f1ec); padding:6px 0 8px;"><input type="search" class="fjump-q" placeholder="${esc(t(opts.page ? 'apps_search_ph' : 'fj_search_ph'))}" autocomplete="off" style="width:100%; margin-bottom:6px;"><div class="fjump-seg"></div><div class="fjump-chips" style="display:flex; gap:6px; overflow-x:auto; padding-bottom:2px;"></div><div class="fjump-none hint" style="display:none;">${esc(t('fj_none'))}</div></div>`);
   wrap.appendChild(jump);
+  const seg = opts.page ? (S.appsSeg === 'data' ? 'data' : 'apps') : 'apps';
+  // patch 270: favourites and recently used, on the Apps tab only; a tile the person may no longer use (role change) simply drops out
+  const pinned = [];
+  if(opts.page){
+    const favTiles = favs.map(k=>byKey[k]).filter(Boolean);
+    const recTiles = appsRecentGet().map(k=>byKey[k]).filter(tl=>tl && !favs.includes(tl.k)).slice(0, 8);
+    const fh = el(`<div class="fgroup"><span class="ft">⭐ ${esc(t('apps_fav'))}</span><span class="fline"></span><button type="button" class="chip apps-fav-edit ${favEdit?'on':''}" style="flex:none;">${esc(t(favEdit?'apps_fav_done':'apps_fav_edit'))}</button></div>`);
+    fh.querySelector('.apps-fav-edit').onclick=()=>{ S.appsFavEdit = !favEdit; renderApp(); };
+    wrap.appendChild(fh);
+    const fg = el('<div class="fgrid"></div>');
+    if(favEdit) wrap.appendChild(el(`<p class="hint" style="margin:4px 0 0;">${esc(t('apps_fav_hint'))}</p>`));
+    if(favTiles.length) favTiles.forEach(tl=>fg.appendChild(mkTile(tl)));
+    else fg.appendChild(el(`<p class="hint" style="grid-column:1/-1; margin:2px 0;">${esc(t('apps_fav_empty'))}</p>`));
+    wrap.appendChild(fg); pinned.push(fh, fg);
+    if(recTiles.length && !favEdit){
+      const rh = el(`<div class="fgroup"><span class="ft">🕘 ${esc(t('apps_recent'))}</span><span class="fline"></span></div>`);
+      const rg = el('<div class="fgrid"></div>'); recTiles.forEach(tl=>rg.appendChild(mkTile(tl)));
+      wrap.appendChild(rh); wrap.appendChild(rg); pinned.push(rh, rg);
+    }
+    const sw = el(`<div class="seg" style="margin:0 0 6px;"><button type="button" data-v="apps" class="${seg==='apps'?'on':''}">${esc(t('apps_seg_apps'))}</button><button type="button" data-v="data" class="${seg==='data'?'on':''}">📊 ${esc(t('apps_seg_data'))}</button></div>`);
+    sw.querySelectorAll('button').forEach(bt=>bt.onclick=()=>{ S.appsSeg = bt.dataset.v; renderApp(); });
+    jump.querySelector('.fjump-seg').appendChild(sw);
+  }
   const gEls=[];
   groups.forEach(g=>{
-    const head=el(`<div class="fgroup" data-g="${g.id}"><span class="ft">${esc(t('fg_'+g.id))}</span><span class="fsub">${esc(t('fg_'+g.id+'_sub'))}</span><span class="fline"></span></div>`);
-    head.style.scrollMarginTop='80px';
+    const head=el(`<div class="fgroup" data-g="${g.id}" data-seg="${g.seg}"><span class="ft">${esc(g.title)}</span><span class="fsub">${esc(g.sub||'')}</span><span class="fline"></span></div>`);
+    head.style.scrollMarginTop = opts.page ? '130px' : '80px';
     wrap.appendChild(head);
     const grid=el('<div class="fgrid"></div>');
     g.tiles.forEach(tl=>grid.appendChild(mkTile(tl)));
     wrap.appendChild(grid);
-    gEls.push({id:g.id, head, grid});
+    gEls.push({id:g.id, seg:g.seg, title:g.title, head, grid});
   });
   const chips=jump.querySelector('.fjump-chips'), q=jump.querySelector('.fjump-q'), none=jump.querySelector('.fjump-none');
-  gEls.forEach(ge=>{ const c=el(`<button type="button" class="fjump-c" style="flex:0 0 auto; border:1px solid var(--line,#ccc); background:#fff; border-radius:999px; padding:4px 10px; font-weight:700; font-size:13px;">${esc(t('fg_'+ge.id))}</button>`);
+  gEls.filter(ge=>ge.seg===seg).forEach(ge=>{ const c=el(`<button type="button" class="fjump-c" style="flex:0 0 auto; border:1px solid var(--line,#ccc); background:#fff; border-radius:999px; padding:4px 10px; font-weight:700; font-size:13px;">${esc(ge.title)}</button>`);
     c.onclick=()=>{ q.value=''; q.dispatchEvent(new Event('input')); ge.head.scrollIntoView({behavior:'smooth', block:'start'}); };
     chips.appendChild(c); });
+  // an empty box shows the chosen segment; a typed word searches both Apps and Data
   q.oninput=()=>{ const s=q.value.trim().toLowerCase(); let shown=0;
-    gEls.forEach(ge=>{ let n=0; ge.grid.querySelectorAll('.ftile').forEach(b=>{ const ok=!s || (b.querySelector('.lb')||b).textContent.toLowerCase().includes(s); b.style.display=ok?'':'none'; if(ok) n++; });
+    gEls.forEach(ge=>{ let n=0; const inSeg = s || ge.seg===seg;
+      ge.grid.querySelectorAll('.ftile').forEach(b=>{ const ok=inSeg && (!s || (b.getAttribute('data-kw')||'').includes(s)); b.style.display=ok?'':'none'; if(ok) n++; });
       ge.grid.style.display=n?'':'none'; ge.head.style.display=n?'':'none'; shown+=n; });
+    pinned.forEach(x=>{ x.style.display = s ? 'none' : ''; });
+    chips.style.display = s ? 'none' : 'flex';
     none.style.display=(s && !shown)?'':'none'; };
+  q.oninput();
   return wrap;
+}
+/* ---------- patch 270 (6 Dec 2026): the Apps tab ----------
+   Owner asked to copy the good parts of a competitor's ERP app (grouped Apps tab + Data tab, search on top). We already had the grouped
+   grid (patch 220) at the bottom of Home. This puts it on its own bottom tab, adds favourites + recently used (per person, on this phone),
+   and a Data segment that gathers the reports that were spread over Home cards, Daily exceptions chips and the order page.
+   Nothing here changes data: every tile opens a screen that already existed, under the same role rule as its existing entry point. */
+const APPS_I18N = {
+  zh:{nav_apps:'应用', apps_seg_apps:'应用', apps_seg_data:'数据', apps_search_ph:'搜索功能或报表…', apps_fav:'我的常用', apps_fav_edit:'编辑常用', apps_fav_done:'完成', apps_fav_hint:'点按钮加入或去掉 ⭐，再点“完成”。', apps_fav_empty:'还没有常用。点右边“编辑常用”加。', apps_recent:'最近用过',
+      tile_count:'盘点', tile_riskcount:'烟酒盘点', tile_fresh:'保质期', tile_suggest:'补货建议',
+      dg_sales:'销售', dg_stock:'库存', dg_till:'收银异常', dg_staff:'员工', dg_appuse:'App 使用',
+      d_today:'今日销售', d_all:'全部门店今天', d_7d:'最近 7 天', d_mtd:'本月到今天', d_lab:'人效（每工时）', d_zero:'零销售商品', d_ccres:'盘点结果', d_review:'补货建议审核', d_points:'积分排名'},
+  en:{nav_apps:'Apps', apps_seg_apps:'Apps', apps_seg_data:'Data', apps_search_ph:'Search a function or report…', apps_fav:'My favourites', apps_fav_edit:'Edit', apps_fav_done:'Done', apps_fav_hint:'Tap a button to add or remove ⭐, then tap Done.', apps_fav_empty:'No favourites yet. Tap "Edit" to add some.', apps_recent:'Recently used',
+      tile_count:'Stock count', tile_riskcount:'Tobacco & liquor count', tile_fresh:'Expiry check', tile_suggest:'Suggested order',
+      dg_sales:'Sales', dg_stock:'Stock', dg_till:'Cashier checks', dg_staff:'Staff', dg_appuse:'App use',
+      d_today:"Today's sales", d_all:'All stores today', d_7d:'Last 7 days', d_mtd:'Month to date', d_lab:'Sales per staff-hour', d_zero:'Zero-sales items', d_ccres:'Count results', d_review:'Suggested order review', d_points:'Points ranking'},
+  ms:{nav_apps:'Aplikasi', apps_seg_apps:'Aplikasi', apps_seg_data:'Data', apps_search_ph:'Cari fungsi atau laporan…', apps_fav:'Kegemaran saya', apps_fav_edit:'Sunting', apps_fav_done:'Siap', apps_fav_hint:'Ketik butang untuk tambah atau buang ⭐, kemudian ketik Siap.', apps_fav_empty:'Belum ada kegemaran. Ketik "Sunting" untuk tambah.', apps_recent:'Baru digunakan',
+      tile_count:'Kira stok', tile_riskcount:'Kira rokok & arak', tile_fresh:'Semak luput', tile_suggest:'Cadangan pesanan',
+      dg_sales:'Jualan', dg_stock:'Stok', dg_till:'Semakan juruwang', dg_staff:'Kakitangan', dg_appuse:'Penggunaan App',
+      d_today:'Jualan hari ini', d_all:'Semua kedai hari ini', d_7d:'7 hari lepas', d_mtd:'Bulan ini', d_lab:'Jualan per jam staf', d_zero:'Item jualan sifar', d_ccres:'Keputusan kiraan', d_review:'Semakan cadangan pesanan', d_points:'Ranking mata'},
+};
+Object.keys(APPS_I18N).forEach(l=>{ if(I18N[l]) Object.keys(APPS_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = APPS_I18N[l][k]; }); });
+function appsView(){
+  const e = currentEmployee(), c = el('<div></div>');
+  c.appendChild(funcGrid(!!openPunch(e.id), {page:true}));
+  return c;
+}
+// the store whose count / expiry / zero-sales lists a person works on: their own store (HQ uses the order page tabs instead)
+function appsStoreBranch(){ if(isAdmin()) return ''; const b = String(myBranch() || '').toUpperCase(); return /^BR/.test(b) ? b : ''; }
+function appsWhenCatalog(fn){
+  ensureCatalog(); if(catalogReady()) return fn();
+  toast(t('acc_loading')); const t0 = Date.now(), w = setInterval(()=>{ if(catalogReady()){ clearInterval(w); fn(); } else if(Date.now() - t0 > 20000) clearInterval(w); }, 400);
+}
+function appsHash(h, before){ if(before) before(); if((location.hash || '#home') === '#' + h){ S.tab = h; renderApp(); } else location.hash = '#' + h; }
+function appsKw(tl){
+  const keys = [tl.k.startsWith('d_') ? tl.k : 'tile_' + tl.k].concat(tl.kwKeys || []);
+  return [tl.label].concat(...keys.map(k=>['zh','en','ms'].map(l=>(I18N[l] && I18N[l][k]) || ''))).join(' ').toLowerCase();
+}
+function appsStoreKey(kind){ const e = currentEmployee(); return 'apps_' + kind + ':' + (e ? e.id : ''); }
+function appsListGet(kind){ try{ const a = JSON.parse(localStorage.getItem(appsStoreKey(kind)) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0, 16) : []; }catch(err){ return []; } }
+function appsListSet(kind, a){ try{ localStorage.setItem(appsStoreKey(kind), JSON.stringify(a.slice(0, 16))); }catch(err){} }
+function appsFavGet(){ return appsListGet('fav'); }
+function appsFavToggle(k){ const a = appsFavGet(); const i = a.indexOf(k); if(i >= 0) a.splice(i, 1); else a.push(k); appsListSet('fav', a); }
+function appsRecentGet(){ return appsListGet('recent'); }
+function appsRecentAdd(k){ appsListSet('recent', [k].concat(appsRecentGet().filter(x => x !== k))); }
+function appsDataGroups(){
+  const adm = isAdmin(), sb = appsStoreBranch(), mb = String(myBranch() || '').toUpperCase();
+  const sales = [], stock = [], till = [], staff = [], appuse = [];
+  const T = (k, icon, cls, go, extra) => Object.assign({k, icon, cls, label: t(k), go}, extra || {});
+  if(adm){
+    sales.push(T('d_all', 'chart', 'c-green', () => openDayOverview('day')));
+    sales.push(T('d_7d', 'chart', 'c-blue', () => openDayOverview('7d')));
+    sales.push(T('d_mtd', 'chart', 'c-purple', () => openDayOverview('mtd')));
+    sales.push(T('d_lab', 'users', 'c-teal', () => openDayOverview('lab')));
+  } else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')){   // same rule as dayRepCard
+    sales.push(T('d_today', 'chart', 'c-green', () => openDayReport(mb)));
+  }
+  if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
+  if(sb){
+    stock.push(T('d_zero', 'alert', 'c-amber', () => openZeroSheet(sb), {count: zeroRows(sb).length}));
+  } else if(adm){   // HQ: the order page tabs that hold the same lists for every store
+    stock.push(T('d_zero', 'alert', 'c-amber', () => appsHash('order', () => { S.orderTab = 'zero'; })));
+    stock.push(T('d_ccres', 'check', 'c-blue', () => appsHash('order', () => { S.orderTab = 'count'; })));
+    stock.push(T('d_review', 'chart', 'c-teal', () => appsHash('order', () => { S.orderTab = 'review'; })));
+  }
+  if(adm){   // the Daily exceptions chips (HQ only)
+    till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
+    till.push(T('d_posi', 'alert', 'c-orange', () => openPosIntegrity(), {label: t('posi_title'), kwKeys: ['posi_title']}));
+    till.push(T('d_posu', 'users', 'c-grey', () => openPosUsers(), {label: t('posu_title'), kwKeys: ['posu_title']}));
+  }
+  if(canManageStaff()){
+    staff.push(T('d_exc', 'alert', 'c-red', () => appsHash('exceptions'), {label: t('tile_exceptions'), kwKeys: ['tile_exceptions'], count: excOpenFor(currentEmployee()).length}));
+    staff.push(T('d_report', 'calendar', 'c-green', () => appsHash('clock', () => { S.clockSub = 'report'; }), {label: t('tile_report'), kwKeys: ['tile_report']}));
+  }
+  staff.push(T('d_points', 'card', 'c-amber', () => { ptsLoad(false); S.ptsBoard = 'store_month'; openPointsSheet('board'); }));
+  if(adm){
+    appuse.push(T('d_adopt', 'chart', 'c-blue', () => openAdoptionSheet(), {label: t('adopt_btn'), kwKeys: ['adopt_btn']}));
+    appuse.push(T('d_health', 'gear', 'c-grey', () => openAppHealth(), {label: t('ah_btn'), kwKeys: ['ah_btn']}));
+  }
+  return [['sales', sales], ['stock', stock], ['till', till], ['staff', staff], ['appuse', appuse]]
+    .map(([id, tl]) => ({id: 'd_' + id, seg: 'data', title: t('dg_' + id), sub: '', tiles: tl}));
 }
 function notifIcon(id){
   const p=String(id).split(':')[0];
