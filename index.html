@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.369';
+const APP_BUILD = '2026-12-06.370';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19183,6 +19183,7 @@ function appsDataGroups(){
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
   stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
+  if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm){   // the Daily exceptions chips (HQ only)
     till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
     till.push(T('d_posi', 'alert', 'c-orange', () => openPosIntegrity(), {label: t('posi_title'), kwKeys: ['posi_title']}));
@@ -19501,6 +19502,57 @@ function openMargin(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_margin'), body);
+  load();
+}
+/* ---------- patch 275 (6 Dec 2026): stock value at cost (owner "next stock value"), HQ only.
+   Server: patch275_stock_value.sql (read-only stock_value): AutoCount book stock x average cost (patch 274).
+   Groups: sells / slow (> 180 days of sales) / moving (no POS sale, stock moved) / dead (no sale, no move, 90 days);
+   "book may be wrong" = qty over 10,000 or > 10 years of sales. Nothing here writes data. */
+const P275_I18N = {
+  zh:{d_stockval:'库存金额', sv_hint:'账面库存（AutoCount）× 平均进价。90 天看有没有卖、有没有动。不算没有库存控制的货（E-PAY、充值等）。', sv_sells:'卖得动', sv_slow:'太多（超过 180 天的量）', sv_moving:'没在 POS 卖，但有调动', sv_dead:'死货（90 天没卖也没动）', sv_check:'账面可能错', sv_total:'合计', sv_neg:'账面少于零（不算钱）', sv_nocost:'没有进价（不算钱）', sv_lines:'行', sv_place:'地点', sv_value:'金额', sv_cover:'够卖天数', sv_check_hint:'数量超过 10,000 或够卖 10 年以上：多数是账错了，不是真的有这么多钱的货。', sv_book_note:'这是账面数字。账面错的地方很多，真正货架上的钱会比较少。', sv_c_dead:'死货', sv_c_slow:'太多', sv_c_moving:'只调动', sv_c_check:'账可能错', sv_last:'最后动'},
+  en:{d_stockval:'Stock value', sv_hint:'Book stock (AutoCount) × average cost. Sales and movement looked at over 90 days. Non-stock items (E-PAY, reloads etc.) left out.', sv_sells:'Selling', sv_slow:'Too much (over 180 days of sales)', sv_moving:'Not sold at POS, but moved', sv_dead:'Dead (no sale, no move in 90 days)', sv_check:'Book may be wrong', sv_total:'Total', sv_neg:'Book below zero (not valued)', sv_nocost:'No cost (not valued)', sv_lines:'lines', sv_place:'Place', sv_value:'Value', sv_cover:'Days of stock', sv_check_hint:'Qty over 10,000 or more than 10 years of sales: most likely the book is wrong, not real money on the shelf.', sv_book_note:'These are book figures. The book is wrong in many places, so the real money on the shelves is lower.', sv_c_dead:'Dead', sv_c_slow:'Too much', sv_c_moving:'Moved only', sv_c_check:'Book wrong?', sv_last:'last move'},
+  ms:{d_stockval:'Nilai stok', sv_hint:'Stok buku (AutoCount) × kos purata. Jualan dan pergerakan dilihat 90 hari. Barang bukan stok (E-PAY, tambah nilai dll.) tidak dikira.', sv_sells:'Laku', sv_slow:'Terlalu banyak (lebih 180 hari jualan)', sv_moving:'Tidak dijual di POS, tetapi bergerak', sv_dead:'Mati (tiada jualan, tiada gerak 90 hari)', sv_check:'Buku mungkin salah', sv_total:'Jumlah', sv_neg:'Buku bawah sifar (tidak dinilai)', sv_nocost:'Tiada kos (tidak dinilai)', sv_lines:'baris', sv_place:'Tempat', sv_value:'Nilai', sv_cover:'Hari stok', sv_check_hint:'Kuantiti lebih 10,000 atau lebih 10 tahun jualan: kemungkinan besar buku salah, bukan wang sebenar di rak.', sv_book_note:'Ini angka buku. Buku salah di banyak tempat, jadi wang sebenar di rak lebih rendah.', sv_c_dead:'Mati', sv_c_slow:'Terlalu banyak', sv_c_moving:'Gerak sahaja', sv_c_check:'Buku salah?', sv_last:'gerak akhir'},
+};
+Object.keys(P275_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P275_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P275_I18N[l][k]; }); });
+function openStockValue(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let loc = '', kind = 'dead';
+  const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('sv_place'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+  let places = [];
+  const fillDd = () => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + places.map(b => `<option${b === loc ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+  fillDd();
+  dd.onchange = e => { loc = e.target.value; load(); };
+  body.appendChild(sel);
+  p271Chips(body, [['dead', t('sv_c_dead')], ['slow', t('sv_c_slow')], ['moving', t('sv_c_moving')], ['check', t('sv_c_check')]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const row = (label, g, bold) => `<tr style="border-top:1px solid var(--border,#DAD9D2);${bold ? ' font-weight:800;' : ''}">${p271Td(esc(label), true)}${p271Td(g ? p271Num(g.lines) : '')}${p271Td(g ? p271Num(g.rm, 2) : '')}</tr>`;
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('stock_value', {p_branch: loc || null, p_kind: kind}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const g = (r && r.groups) || null, it = (r && Array.isArray(r.items)) ? r.items : [], pl = (r && Array.isArray(r.places)) ? r.places : [];
+      if(!g){ box.appendChild(p271Empty(t('p271_none'))); return; }
+      if(pl.length){ places = [...new Set(pl.map(p => String(p.loc || '')).filter(Boolean))].sort(); fillDd(); }
+      const z = {lines: 0, rm: 0}, ck = r.check || z;
+      let h = `<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(dayRepDate(r.as_of))} · ${esc(t('sv_hint'))}</p>`
+        + p271Tbl(p271Th('', true) + p271Th(esc(t('sv_lines'))) + p271Th('RM'),
+            row(t('sv_sells'), g.sells || z) + row(t('sv_slow'), g.slow || z) + row(t('sv_moving'), g.moving || z) + row(t('sv_dead'), g.dead || z)
+            + `<tr style="border-top:2px solid var(--border,#DAD9D2); font-weight:800;">${p271Td(esc(t('sv_total')), true)}${p271Td('')}${p271Td(p271Num(r.total_rm, 2))}</tr>`)
+        + `<p style="margin:6px 0 0;"><span class="pill warn">${esc(t('sv_check'))}: RM ${p271Num(ck.rm, 2)} · ${p271Num(ck.lines)} ${esc(t('sv_lines'))}</span></p>`
+        + `<p class="hint" style="margin:4px 0 0;">${esc(t('sv_neg'))}: ${p271Num((g.neg || z).lines)} ${esc(t('sv_lines'))}, RM ${p271Num((g.neg || z).rm, 2)} · ${esc(t('sv_nocost'))}: ${p271Num((g.nocost || z).lines)} ${esc(t('sv_lines'))}</p>`
+        + `<p class="hint" style="margin:4px 0 0;">${esc(t('sv_book_note'))}</p>`;
+      if(pl.length) h += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('sv_place'))}</p>` + p271Tbl(p271Th(esc(t('sv_place')), true) + p271Th(esc(t('sv_value'))) + p271Th(esc(t('sv_c_dead'))) + p271Th(esc(t('sv_c_check'))),
+        pl.map(p => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(p.loc) + '</b>', true)}${p271Td(p271Num(p.rm, 2))}${p271Td(p271Num(p.dead_rm, 2))}${p271Td(Number(p.check_rm) ? p271Num(p.check_rm, 2) : '0')}</tr>`).join(''));
+      h += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('sv_' + kind))}</p>` + (kind === 'check' ? `<p class="hint" style="margin:0 0 6px;">${esc(t('sv_check_hint'))}</p>` : '');
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · <b>${esc(x.loc)}</b> · ${esc(t('hl_qty'))} ${p271Num(x.qty)} × ${p271Num(x.avg_cost, 4)}${x.last_move ? ' · ' + esc(t('sv_last')) + ' ' + esc(String(x.last_move).slice(0, 4) === todayStr().slice(0, 4) ? dayRepDate(x.last_move) : String(x.last_move).slice(0, 10)) : ''}${x.check && kind !== 'check' ? ` <span class="pill warn">${esc(t('sv_c_check'))}</span>` : ''}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${p271Td(p271Num(x.per_day, 1))}${p271Td(x.cover == null ? '—' : p271Num(x.cover))}</tr>`).join('');
+      if(it.length) h += p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('hl_pd'))) + p271Th(esc(t('sv_cover'))), trs) + (it.length >= 100 ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more'))}</p>` : '');
+      box.appendChild(el('<div>' + h + '</div>'));
+      if(!it.length) box.appendChild(p271Empty(t('p271_none')));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_stockval'), body);
   load();
 }
 function notifIcon(id){
