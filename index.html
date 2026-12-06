@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.366';
+const APP_BUILD = '2026-12-06.367';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19168,6 +19168,8 @@ function appsDataGroups(){
   }
   if(adm) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(null)));   // patch 271
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(mb)));
+  if(adm) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(null)));   // patch 272
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(mb)));
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
     stock.push(T('d_zero', 'alert', 'c-amber', () => openZeroSheet(sb), {count: zeroRows(sb).length}));
@@ -19332,6 +19334,58 @@ function openStockHilo(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_hilo'), body);
+  load();
+}
+/* ---------- patch 272 (6 Dec 2026): ABC analysis (owner "do the next round: ABC analysis").
+   Server: patch272_abc.sql (read-only function abc_analysis). Nothing here writes data.
+   Items ranked by POS RM sales: A = first 80% of sales, B = next 15%, C = last 5%. Same access as Basket by hour. */
+const P272_I18N = {
+  zh:{d_abc:'ABC 分析', abc_all:'全部门店', abc_hint:'按 POS 销售额排：A = 前 80% 销售，B = 下 15%，C = 最后 5%。', abc_a:'A 类：卖得最多，不可断货。', abc_b:'B 类：中间，正常补货。', abc_c:'C 类：卖得最少，最少的排前面；可考虑少进或下架。', abc_cls:'类', abc_items:'货品', abc_sales:'销售', abc_share:'占比', abc_cum:'累计', abc_dsold:'有卖天数', abc_stores:'店', abc_more:'只显示前 100 个', abc_skip:'没排进来（E-PAY 充值、Razer、Digi、Maxis、礼券、开销）'},
+  en:{d_abc:'ABC analysis', abc_all:'All stores', abc_hint:'Ranked by POS sales: A = first 80% of sales, B = next 15%, C = last 5%.', abc_a:'A: best sellers, never run out.', abc_b:'B: middle, normal reorder.', abc_c:'C: weakest sellers, smallest first; think about buying less or delisting.', abc_cls:'Class', abc_items:'Items', abc_sales:'Sales', abc_share:'Share', abc_cum:'Cum.', abc_dsold:'Days sold', abc_stores:'stores', abc_more:'First 100 only', abc_skip:'Not ranked (E-PAY reloads, Razer, Digi, Maxis, vouchers, expenses)'},
+  ms:{d_abc:'Analisis ABC', abc_all:'Semua kedai', abc_hint:'Ikut jualan POS: A = 80% jualan pertama, B = 15% seterusnya, C = 5% terakhir.', abc_a:'A: paling laku, jangan kehabisan.', abc_b:'B: sederhana, pesan seperti biasa.', abc_c:'C: paling kurang laku, terkecil dahulu; fikir untuk kurangkan atau keluarkan.', abc_cls:'Kelas', abc_items:'Barang', abc_sales:'Jualan', abc_share:'Bahagian', abc_cum:'Kumulatif', abc_dsold:'Hari dijual', abc_stores:'kedai', abc_more:'100 pertama sahaja', abc_skip:'Tidak disenarai (tambah nilai E-PAY, Razer, Digi, Maxis, baucar, perbelanjaan)'},
+};
+Object.keys(P272_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P272_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P272_I18N[l][k]; }); });
+function openAbc(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), days = 90, cls = 'A';
+  if(adm){   // HQ: all stores together, or one store
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    const stores = p271Stores(); fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      fillDd([...new Set(stores.concat(more))].sort());
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  p271Chips(body, [[30, '30 ' + t('fr_days')], [90, '90 ' + t('fr_days')], [180, '180 ' + t('fr_days')]], days, k => { days = k; load(); });
+  const ch = p271Chips(body, [['A', 'A'], ['B', 'B'], ['C', 'C']], cls, k => { cls = k; load(); });
+  body.appendChild(box);
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('abc_analysis', {p_branch: br || null, p_days: days, p_class: cls}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const c = (r && r.counts) || null, it = (r && Array.isArray(r.items)) ? r.items : [];
+      if(!c){ box.appendChild(p271Empty(t('p271_none'))); return; }
+      ['A', 'B', 'C'].forEach(k => { const b = ch.chip(k); if(b) b.textContent = k + ' ' + p271Num(c[k] ? c[k].items : 0); });
+      const sum = ['A', 'B', 'C'].map(k => `<tr style="border-top:1px solid var(--border,#DAD9D2);${k === cls ? ' font-weight:800;' : ''}">${p271Td('<b>' + k + '</b>', true)}${p271Td(p271Num(c[k] ? c[k].items : 0))}${p271Td(p271Num(c[k] ? c[k].rm : 0))}${p271Td(p271Num(c[k] ? c[k].share : 0, 1) + '%')}</tr>`).join('')
+        + `<tr style="border-top:2px solid var(--border,#DAD9D2);">${p271Td('', true)}${p271Td(p271Num(['A', 'B', 'C'].reduce((a, k) => a + (c[k] ? Number(c[k].items) : 0), 0)))}${p271Td('<b>' + p271Num(r.total_rm) + '</b>')}${p271Td('100%')}</tr>`;
+      const all = !r.branch;
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)}${all ? ' · ' + p271Num(x.stores) + ' ' + esc(t('abc_stores')) : ''}${x.last_sold ? ' · ' + esc(dayRepDate(x.last_sold)) : ''}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${p271Td(p271Num(x.share, 2) + '%')}${p271Td(p271Num(x.cum, 1) + '%')}${p271Td(p271Num(x.days_sold))}</tr>`).join('');
+      const n = c[cls] ? Number(c[cls].items) : 0;
+      box.appendChild(el(`<div><p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('abc_hint'))}</p>`
+        + p271Tbl(p271Th(esc(t('abc_cls')), true) + p271Th(esc(t('abc_items'))) + p271Th(esc(t('abc_sales')) + ' RM') + p271Th(esc(t('abc_share'))), sum)
+        + (Number(r.skipped_rm) ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_skip'))}: RM ${p271Num(r.skipped_rm, 2)}</p>` : '')
+        + `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('abc_' + cls.toLowerCase()))}</p>`
+        + (it.length ? p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('abc_share'))) + p271Th(esc(t('abc_cum'))) + p271Th(esc(t('abc_dsold'))), trs) : '')
+        + (n > it.length ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more'))}</p>` : '') + '</div>'));
+      if(!it.length) box.appendChild(p271Empty(t('p271_none')));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_abc') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 function notifIcon(id){
