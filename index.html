@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-07.371';
+const APP_BUILD = '2026-12-07.372';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19185,6 +19185,7 @@ function appsDataGroups(){
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
   stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
+  if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm){   // the Daily exceptions chips (HQ only)
     till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
@@ -19618,6 +19619,62 @@ function openSalesTrend(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_trend') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* ---------- patch 277 (7 Dec 2026): supplier price changes (owner "do the next round"; the last ✗ on the comparison list), HQ only.
+   Server: patch277_price_change.sql (read-only price_change) + acc.item_cost_hist, AutoCount purchase invoices of the last 400 days
+   loaded by accounting/po/cost_hist.js. Nothing here writes data. */
+const P277_I18N = {
+  zh:{d_pchg:'供应商调价', pg_up:'涨价', pg_down:'降价', pg_check:'查单位', pg_hint:'每个供应商每个货：最后一张进货单 vs 前一张。价钱 = 付的钱 ÷ 付钱的数量（有折扣，不算送的货）。升或跌 2% 以上才算。', pg_check_hint:'贵 2 倍以上或便宜一半以上：几乎都是单位打错，不算进金额。请在 AutoCount 看这两张单。', pg_up_rm:'28 天多付', pg_down_rm:'28 天少付', pg_rm_hint:'多付 / 少付 = 差价 × 最近 28 天 POS 卖出的数量（全部门店）。', pg_old:'旧价', pg_new:'新价', pg_sold:'28 天卖', pg_rm:'28 天', pg_sell:'卖价', pg_margin:'新毛利', pg_sup:'供应商', pg_same:'价钱没变'},
+  en:{d_pchg:'Supplier price changes', pg_up:'Price up', pg_down:'Price down', pg_check:'Check unit', pg_hint:'Each supplier and item: the last purchase invoice vs the one before. Price = RM paid ÷ qty paid for (discount in, free goods out). Only changes of 2% or more.', pg_check_hint:'More than 2 x or under half: almost always a unit keyed wrong, left out of the RM. Please look at both invoices in AutoCount.', pg_up_rm:'Extra paid, 28 days', pg_down_rm:'Saved, 28 days', pg_rm_hint:'Extra / saved = price change × qty sold at POS in the last 28 days (all stores).', pg_old:'Old', pg_new:'New', pg_sold:'Sold 28d', pg_rm:'28 days', pg_sell:'Price', pg_margin:'New margin', pg_sup:'Supplier', pg_same:'no change'},
+  ms:{d_pchg:'Perubahan harga pembekal', pg_up:'Harga naik', pg_down:'Harga turun', pg_check:'Semak unit', pg_hint:'Setiap pembekal dan barang: invois belian terakhir vs sebelumnya. Harga = RM dibayar ÷ kuantiti dibayar (diskaun dikira, barang percuma tidak). Hanya perubahan 2% ke atas.', pg_check_hint:'Lebih 2 x atau bawah separuh: hampir selalu unit salah taip, tidak dikira dalam RM. Sila semak kedua-dua invois dalam AutoCount.', pg_up_rm:'Lebih bayar, 28 hari', pg_down_rm:'Jimat, 28 hari', pg_rm_hint:'Lebih / jimat = beza harga × kuantiti dijual di POS 28 hari lepas (semua kedai).', pg_old:'Lama', pg_new:'Baru', pg_sold:'Jual 28h', pg_rm:'28 hari', pg_sell:'Harga jual', pg_margin:'Margin baru', pg_sup:'Pembekal', pg_same:'tiada perubahan'},
+};
+Object.keys(P277_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P277_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P277_I18N[l][k]; }); });
+function p277Date(d){ return d == null ? '' : (String(d).slice(0, 4) === todayStr().slice(0, 4) ? dayRepDate(d) : String(d).slice(0, 10)); }   // year shown when not this year
+function p277Cost(v, d, suf){   // signed cost change: red when cost goes up, green when down
+  const n = Number(v);
+  if(v == null || !isFinite(n)) return '—';
+  return `<span style="color:${n > 0 ? 'var(--critical,#c0392b)' : (n < 0 ? 'var(--ok,#1e8e3e)' : 'inherit')};">${n > 0 ? '+' : ''}${p271Num(n, d)}${suf || ''}</span>`;
+}
+function openPriceChange(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let days = 90, kind = 'up';
+  const labels = {up: t('pg_up'), down: t('pg_down'), check: t('pg_check')};
+  p271Chips(body, [[30, '30 ' + t('fr_days')], [90, '90 ' + t('fr_days')], [180, '180 ' + t('fr_days')]], days, k => { days = k; load(); });
+  const ch = p271Chips(body, [['up', labels.up], ['down', labels.down], ['check', labels.check]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('price_change', {p_kind: kind, p_days: days}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const c = (r && r.counts) || {}, it = (r && Array.isArray(r.items)) ? r.items : [], su = (r && Array.isArray(r.suppliers)) ? r.suppliers : [];
+      ['up', 'down', 'check'].forEach(k => { const b = ch.chip(k); if(b) b.textContent = labels[k] + ' ' + p271Num(c[k]); });
+      let html = `<p class="hint" style="margin:0 0 6px;">${esc(p277Date(r.from))} – ${esc(dayRepDate(todayStr()))} · ${esc(t('pg_hint'))} (${p271Num(c.same)} ${esc(t('pg_same'))})</p>`;
+      if(kind === 'check') html += `<p class="hint" style="margin:0 0 6px;"><span class="pill warn">${esc(t('pg_check'))}</span> ${esc(t('pg_check_hint'))}</p>`;
+      else {
+        html += `<p style="margin:0 0 4px;"><span class="pill critical">${esc(t('pg_up_rm'))}: RM ${p271Num(c.up_rm, 2)}</span> <span class="pill ok">${esc(t('pg_down_rm'))}: RM ${p271Num(Math.abs(Number(c.down_rm) || 0), 2)}</span></p>`
+          + `<p class="hint" style="margin:0 0 6px;">${esc(dayRepDate(r.sales_from))} – ${esc(dayRepDate(r.sales_to))} · ${esc(t('pg_rm_hint'))}</p>`;
+        const sl = su.filter(s => kind === 'up' ? Number(s.up) > 0 : Number(s.down) > 0)
+          .sort((a, b) => kind === 'up' ? Number(b.up_rm) - Number(a.up_rm) : Number(a.down_rm) - Number(b.down_rm)).slice(0, 10);
+        if(sl.length) html += p271Tbl(p271Th(esc(t('pg_sup')), true) + p271Th('↑') + p271Th('↓') + p271Th('RM ' + esc(t('pg_rm'))),
+          sl.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(s.name || s.code) + `<div class="hint" style="margin:0;">${esc(s.code)}</div>`, true)}${p271Td(p271Num(s.up))}${p271Td(p271Num(s.down))}${p271Td(p277Cost(kind === 'up' ? s.up_rm : s.down_rm, 2))}</tr>`).join(''));
+      }
+      if(it.length){
+        const trs = it.map(x => {
+          const m = x.margin == null ? '—' : (Number(x.margin) < 10 ? `<span class="pill critical">${p271Num(x.margin, 1)}%</span>` : p271Num(x.margin, 1) + '%');
+          return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(x.supplier_name || x.supplier || '')}<br>${esc(x.prev_doc || '')} ${esc(p277Date(x.prev_date))} → ${esc(x.doc_no || '')} ${esc(p277Date(x.doc_date))}</div>`, true)}`
+            + `${p271Td(p271Num(x.old, 2) + '<br>' + p271Num(x.new, 2))}${p271Td(p277Cost(x.pct, 1, '%'))}${p271Td(p271Num(x.sold_28d))}${p271Td(kind === 'check' ? '—' : p277Cost(x.rm_28d, 2))}${p271Td((x.price == null ? '—' : p271Num(x.price, 2)) + '<br>' + m)}</tr>`; }).join('');
+        html += `<p style="margin:10px 0 6px; font-weight:700;">${esc(labels[kind])}</p>`
+          + p271Tbl(p271Th('', true) + p271Th(esc(t('pg_old')) + '<br>' + esc(t('pg_new'))) + p271Th('%') + p271Th(esc(t('pg_sold'))) + p271Th('RM ' + esc(t('pg_rm'))) + p271Th(esc(t('pg_sell')) + '<br>' + esc(t('pg_margin'))), trs)
+          + (Number(c[kind]) > it.length ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more'))}</p>` : '');
+      }
+      box.appendChild(el(`<div>${html}</div>`));
+      if(!it.length) box.appendChild(p271Empty(t('p271_none')));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_pchg'), body);
   load();
 }
 function notifIcon(id){
