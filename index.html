@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-06.370';
+const APP_BUILD = '2026-12-07.371';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19170,6 +19170,8 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_basket', 'clock', 'c-blue', () => openBasketHour(mb)));
   if(adm) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(null)));   // patch 272
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(mb)));
+  if(adm) sales.push(T('d_trend', 'chart', 'c-blue', () => openSalesTrend(null)));   // patch 276
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_trend', 'chart', 'c-blue', () => openSalesTrend(mb)));
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -19553,6 +19555,69 @@ function openStockValue(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_stockval'), body);
+  load();
+}
+/* ---------- patch 276 (6 Dec 2026): sales trend (owner "do the next round"). Same access as ABC analysis.
+   Server: patch276_sales_trend.sql (read-only sales_trend). Last 7 / 28 POS days vs the 7 / 28 days just before. Nothing here writes data. */
+const P276_I18N = {
+  zh:{d_trend:'销售升跌', tr_week:'7 天', tr_month:'28 天', tr_down:'跌最多', tr_up:'升最多', tr_now:'这期', tr_before:'上期', tr_chg:'差', tr_hint:'POS 净销售：最近一期 vs 前一期，天数一样，星期也一样。', tr_days:'天数不一样：可能关店或资料少了，比较不准。', tr_new:'新卖', tr_stopped:'停卖', tr_items_up:'升', tr_items_down:'跌', tr_qty:'数量', tr_stores:'店'},
+  en:{d_trend:'Sales trend', tr_week:'7 days', tr_month:'28 days', tr_down:'Biggest fall', tr_up:'Biggest rise', tr_now:'Now', tr_before:'Before', tr_chg:'Change', tr_hint:'POS net sales: the last period vs the one just before, same number of days and same weekdays.', tr_days:'Days differ: shop closed or data missing, so the compare is weak.', tr_new:'new', tr_stopped:'stopped', tr_items_up:'up', tr_items_down:'down', tr_qty:'Qty', tr_stores:'stores'},
+  ms:{d_trend:'Trend jualan', tr_week:'7 hari', tr_month:'28 hari', tr_down:'Jatuh terbanyak', tr_up:'Naik terbanyak', tr_now:'Kini', tr_before:'Sebelum', tr_chg:'Beza', tr_hint:'Jualan bersih POS: tempoh terakhir vs tempoh sebelumnya, bilangan hari dan hari minggu sama.', tr_days:'Bilangan hari berbeza: kedai tutup atau data hilang, perbandingan kurang tepat.', tr_new:'baru', tr_stopped:'berhenti', tr_items_up:'naik', tr_items_down:'turun', tr_qty:'Kuantiti', tr_stores:'kedai'},
+};
+Object.keys(P276_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P276_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P276_I18N[l][k]; }); });
+function p276Chg(v, d, suf){   // signed number, red when down, green when up
+  const n = Number(v);
+  if(v == null || !isFinite(n)) return '—';
+  return `<span style="color:${n < 0 ? 'var(--critical,#c0392b)' : (n > 0 ? 'var(--ok,#1e8e3e)' : 'inherit')};">${n > 0 ? '+' : ''}${p271Num(n, d)}${suf || ''}</span>`;
+}
+function openSalesTrend(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), period = 'week', sort = 'down', fillDd = null;
+  if(adm){   // HQ: all stores together, or one store
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+    fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    fillDd(p271Stores());
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  p271Chips(body, [['week', t('tr_week')], ['month', t('tr_month')]], period, k => { period = k; load(); });
+  p271Chips(body, [['down', t('tr_down')], ['up', t('tr_up')]], sort, k => { sort = k; load(); });
+  body.appendChild(box);
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('sales_trend', {p_branch: br || null, p_period: period, p_sort: sort}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const tot = r && r.totals, it = (r && Array.isArray(r.items)) ? r.items : [], st = (r && Array.isArray(r.stores)) ? r.stores : [];
+      if(!tot){ box.appendChild(p271Empty(t('p271_none'))); return; }
+      const ch = Number(tot.now) - Number(tot.before), pct = Number(tot.before) ? ch / Number(tot.before) * 100 : null;
+      const head = `<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(t('tr_hint'))}</p>`
+        + p271Tbl(p271Th('', true) + p271Th(esc(t('tr_before'))) + p271Th(esc(t('tr_now'))) + p271Th(esc(t('tr_chg'))),
+          `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<span class="hint" style="margin:0;"><span style="white-space:nowrap;">${esc(dayRepDate(r.before_from))} –</span> <span style="white-space:nowrap;">${esc(dayRepDate(r.before_to))}</span><br><span style="white-space:nowrap;">${esc(dayRepDate(r.now_from))} –</span> <span style="white-space:nowrap;">${esc(dayRepDate(r.now_to))}</span></span>`, true)}${p271Td('RM ' + p271Num(tot.before, 2))}${p271Td('<b>RM ' + p271Num(tot.now, 2) + '</b>')}${p271Td(p276Chg(ch, 2) + (pct == null ? '' : '<br>' + p276Chg(pct, 1, '%')))}</tr>`)
+        + `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_items'))}: ${esc(t('tr_items_up'))} ${p271Num(tot.up_items)} · ${esc(t('tr_items_down'))} ${p271Num(tot.down_items)} · ${esc(t('tr_new'))} ${p271Num(tot.new_items)} · ${esc(t('tr_stopped'))} ${p271Num(tot.stopped_items)}</p>`
+        + (Number(tot.skipped_now) || Number(tot.skipped_before) ? `<p class="hint" style="margin:2px 0 0;">${esc(t('abc_skip'))}: RM ${p271Num(tot.skipped_before, 2)} → RM ${p271Num(tot.skipped_now, 2)}</p>` : '');
+      let html = head;
+      if(fillDd && st.length) fillDd([...new Set(p271Stores().concat(st.map(x => String(x.b || '').toUpperCase())))].filter(b => /^BR\d+$/.test(b)).sort());   // short store list: add the stores that have sales
+      if(st.length){
+        const odd = st.some(s => Number(s.days_now) !== Number(s.days_before));
+        const trs = st.map(s => { const dd = Number(s.days_now) !== Number(s.days_before);
+          return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.b) + '</b>' + (dd ? ` <span class="pill warn">${p271Num(s.days_before)}/${p271Num(s.days_now)}</span>` : ''), true)}${p271Td(p271Num(s.before))}${p271Td(p271Num(s.now))}${p271Td(p276Chg(s.change))}${p271Td(p276Chg(s.pct, 1, '%'))}</tr>`; }).join('');
+        html += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t('hl_store'))}</p>` + p271Tbl(p271Th('', true) + p271Th(esc(t('tr_before'))) + p271Th(esc(t('tr_now'))) + p271Th(esc(t('tr_chg'))) + p271Th('%'), trs)
+          + (odd ? `<p class="hint" style="margin:6px 0 0;"><span class="pill warn">${esc(t('tr_before'))}/${esc(t('tr_now'))}</span> ${esc(t('tr_days'))}</p>` : '');
+      }
+      html += `<p style="margin:10px 0 6px; font-weight:700;">${esc(t(sort === 'up' ? 'tr_up' : 'tr_down'))}</p>`;
+      if(it.length){
+        const all = !r.branch;
+        const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)}${all ? ' · ' + p271Num(x.stores) + ' ' + esc(t('tr_stores')) : ''} · ${esc(t('tr_qty'))} ${p271Num(x.qty_before)} → ${p271Num(x.qty_now)}</div>`, true)}${p271Td(p271Num(x.before, 2))}${p271Td(p271Num(x.now, 2))}${p271Td(p276Chg(x.change, 2))}</tr>`).join('');
+        html += p271Tbl(p271Th('', true) + p271Th(esc(t('tr_before'))) + p271Th(esc(t('tr_now'))) + p271Th(esc(t('tr_chg'))), trs)
+          + (Number(sort === 'up' ? tot.up_items : tot.down_items) > it.length ? `<p class="hint" style="margin:6px 0 0;">${esc(t('abc_more')).replace('100', '50')}</p>` : '');
+      }
+      box.appendChild(el(`<div>${html}</div>`));
+      if(!it.length) box.appendChild(p271Empty(t('p271_none')));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_trend') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 function notifIcon(id){
