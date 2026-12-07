@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-07.374';
+const APP_BUILD = '2026-12-07.375';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19209,20 +19209,20 @@ function appsDataGroups(){
    Server: patch271_data_reports.sql (read-only functions supplier_fill_rate, basket_by_hour, stock_hilo). Nothing here writes data.
    - Fill rate: no PO data exists yet, so it is "paper qty vs counted qty" on App receiving lines. A line short more than 3 x what came
      is shown as "check keying" and left out of the %.
-   - Basket by hour: receipts + basket by weekday for every store; sales by hour only where the POS hourly file is loaded (BR26 today).
+   - Basket by hour: receipts + basket by weekday for every store; sales by hour for every store on the AutoCount POS (owner "next hourly" 7 Dec 2026: all stores loaded, 90 days back).
    - High / low stock: AutoCount book qty vs 28-day POS sales. Blind-count stores: staff see the list without the book qty. */
 const P271_I18N = {
   zh:{d_fill:'供应商到货率', fr_sup:'供应商', p271_none:'没有资料。', d_basket:'时段客单', d_hilo:'高低库存',
       fr_hint:'收货时：单据数量 vs 实点数量（还没有采购单数据）。', fr_lines:'行', fr_full:'到齐', fr_short:'短少行', fr_check:'要查输入', fr_check_hint:'短少比实到多 3 倍以上 = 多数是输入错，不算进 %。', fr_qty:'数量到货', fr_none:'这段时间没有收货记录。', fr_days:'天',
-      bh_hint:'每天平均。客单 = 销售 ÷ 单数。', bh_rcp:'单数/天', bh_sales:'销售/天', bh_basket:'客单', bh_hours:'每小时销售（平均每天）', bh_no_hours:'这家店还没有每小时数据（现在只有 BR26 有）。', bh_hourly:'有每小时', bh_wd:'星期',
+      bh_hint:'每天平均。客单 = 销售 ÷ 单数。', bh_rcp:'单数/天', bh_sales:'销售/天', bh_basket:'客单', bh_hours:'每小时销售（平均每天）', bh_no_hours:'这家店没有每小时数据（它的 POS 不在 AutoCount 里）。', bh_hourly:'有每小时', bh_wd:'星期',
       hl_low:'快卖完', hl_high:'太多', hl_dead:'不动', hl_low_hint:'28 天里至少 7 天有卖，库存不够 2 天。负数 = 账不对，请点货。', hl_high_hint:'库存够卖 60 天以上，最多的排前面。', hl_dead_hint:'有库存，28 天都没卖（任何单位）。', hl_qty:'账面', hl_pd:'每天卖', hl_days:'够几天', hl_blind:'这家店是盲点货店，不显示账面数量。', hl_asof:'账面日期', hl_below0:'账面是负数', hl_store:'门店', hl_more:'只显示前 80 个'},
   en:{d_fill:'Supplier fill rate', fr_sup:'Supplier', p271_none:'No data.', d_basket:'Basket by hour', d_hilo:'High / low stock',
       fr_hint:'At receiving: paper qty vs counted qty (no PO data yet).', fr_lines:'Lines', fr_full:'Full', fr_short:'Short lines', fr_check:'Check keying', fr_check_hint:'Short more than 3 x what came = mostly a keying error, left out of the %.', fr_qty:'Qty in', fr_none:'No receiving in this period.', fr_days:'days',
-      bh_hint:'Average per day. Basket = sales ÷ receipts.', bh_rcp:'Receipts/day', bh_sales:'Sales/day', bh_basket:'Basket', bh_hours:'Sales by hour (average day)', bh_no_hours:'No hourly data for this store yet (only BR26 has it now).', bh_hourly:'hourly', bh_wd:'Day',
+      bh_hint:'Average per day. Basket = sales ÷ receipts.', bh_rcp:'Receipts/day', bh_sales:'Sales/day', bh_basket:'Basket', bh_hours:'Sales by hour (average day)', bh_no_hours:'No hourly data for this store (its POS is not in AutoCount).', bh_hourly:'hourly', bh_wd:'Day',
       hl_low:'Running low', hl_high:'Too much', hl_dead:'Not moving', hl_low_hint:'Sold on 7+ of 28 days, under 2 days left. Below zero = book is wrong, please count.', hl_high_hint:'Enough for 60+ days, biggest pile first.', hl_dead_hint:'In stock, no sale in 28 days (any unit).', hl_qty:'Book', hl_pd:'Per day', hl_days:'Days', hl_blind:'Blind-count store: the book qty is not shown.', hl_asof:'Book date', hl_below0:'book below zero', hl_store:'Store', hl_more:'First 80 only'},
   ms:{d_fill:'Kadar penghantaran pembekal', fr_sup:'Pembekal', p271_none:'Tiada data.', d_basket:'Bakul ikut jam', d_hilo:'Stok tinggi / rendah',
       fr_hint:'Semasa terima: kuantiti kertas vs kuantiti dikira (tiada data PO lagi).', fr_lines:'Baris', fr_full:'Penuh', fr_short:'Baris kurang', fr_check:'Semak taipan', fr_check_hint:'Kurang lebih 3 x yang sampai = biasanya salah taip, tidak dikira dalam %.', fr_qty:'Kuantiti masuk', fr_none:'Tiada penerimaan dalam tempoh ini.', fr_days:'hari',
-      bh_hint:'Purata sehari. Bakul = jualan ÷ resit.', bh_rcp:'Resit/hari', bh_sales:'Jualan/hari', bh_basket:'Bakul', bh_hours:'Jualan ikut jam (purata sehari)', bh_no_hours:'Belum ada data ikut jam untuk kedai ini (hanya BR26 sekarang).', bh_hourly:'ikut jam', bh_wd:'Hari',
+      bh_hint:'Purata sehari. Bakul = jualan ÷ resit.', bh_rcp:'Resit/hari', bh_sales:'Jualan/hari', bh_basket:'Bakul', bh_hours:'Jualan ikut jam (purata sehari)', bh_no_hours:'Tiada data ikut jam untuk kedai ini (POS kedai ini tiada dalam AutoCount).', bh_hourly:'ikut jam', bh_wd:'Hari',
       hl_low:'Hampir habis', hl_high:'Terlalu banyak', hl_dead:'Tidak bergerak', hl_low_hint:'Dijual 7+ daripada 28 hari, kurang 2 hari lagi. Bawah sifar = buku salah, sila kira.', hl_high_hint:'Cukup 60+ hari, timbunan terbesar dahulu.', hl_dead_hint:'Ada stok, tiada jualan 28 hari (semua unit).', hl_qty:'Buku', hl_pd:'Sehari', hl_days:'Hari', hl_blind:'Kedai kiraan buta: kuantiti buku tidak ditunjuk.', hl_asof:'Tarikh buku', hl_below0:'buku bawah sifar', hl_store:'Kedai', hl_more:'80 pertama sahaja'},
 };
 Object.keys(P271_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P271_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P271_I18N[l][k]; }); });
