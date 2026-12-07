@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-07.372';
+const APP_BUILD = '2026-12-07.373';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19184,6 +19184,7 @@ function appsDataGroups(){
   if(sb || adm) stock.push(T('d_hilo', 'box', 'c-purple', () => openStockHilo(sb)));   // patch 271
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
   stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
+  stock.push(T('d_watch', 'bell', 'c-amber', () => openWatchItems(), {count: p278Get().length}));   // patch 278: everyone, list kept on this phone
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -19426,8 +19427,10 @@ function openStockLookup(){
       it.forEach(x => {
         const st = Array.isArray(x.stores) ? x.stores : [];
         const trs = st.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.loc) + '</b>' + (s.last_sold ? `<div class="hint" style="margin:0;">${esc(dayRepDate(s.last_sold))}</div>` : ''), true)}${p271Td(s.qty == null ? '—' : `<span${Number(s.qty) < 0 ? ' style="color:var(--critical,#c0392b); font-weight:700;"' : ''}>${p271Num(s.qty)}</span>`)}${p271Td(p271Num(s.per_day, 1))}${p271Td(s.days == null ? '—' : p271Num(s.days, 1))}</tr>`).join('');
-        box.appendChild(el(`<div style="margin:0 0 12px;"><div style="font-weight:700;">${esc(x.name || x.code)}</div><div class="hint" style="margin:0 0 4px;">${esc(x.code)} · ${esc(x.uom || '')}${x.price != null ? ' · RM ' + p271Num(x.price, 2) : ''} · ${esc(t('lk_total'))} ${p271Num(x.total)}</div>`
-          + (st.length ? p271Tbl(p271Th(esc(t('lk_loc')), true) + p271Th(esc(t('hl_qty'))) + p271Th(esc(t('hl_pd'))) + p271Th(esc(t('hl_days'))), trs) : `<p class="hint">${esc(t('p271_none'))}</p>`) + '</div>'));
+        const card = el(`<div style="margin:0 0 12px;"><div style="display:flex; gap:6px; align-items:flex-start;"><div style="flex:1; min-width:0;"><div style="font-weight:700;">${esc(x.name || x.code)}</div><div class="hint" style="margin:0 0 4px;">${esc(x.code)} · ${esc(x.uom || '')}${x.price != null ? ' · RM ' + p271Num(x.price, 2) : ''} · ${esc(t('lk_total'))} ${p271Num(x.total)}</div></div></div>`
+          + (st.length ? p271Tbl(p271Th(esc(t('lk_loc')), true) + p271Th(esc(t('hl_qty'))) + p271Th(esc(t('hl_pd'))) + p271Th(esc(t('hl_days'))), trs) : `<p class="hint">${esc(t('p271_none'))}</p>`) + '</div>');
+        card.firstElementChild.appendChild(p278Star(x.code));   // patch 278: ☆ watch this item
+        box.appendChild(card);
       });
       if(it.length >= 20) box.appendChild(el(`<p class="hint">${esc(t('lk_more'))}</p>`));
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
@@ -19675,6 +19678,81 @@ function openPriceChange(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_pchg'), body);
+  load();
+}
+/* ---------- patch 278 (7 Dec 2026): Data page round 9 (owner "do the next round"): 我的关注 My watched items - the last ✗ on the comparison list.
+   Each person keeps up to 40 item codes on this phone (localStorage apps_watch:<employeeId>); tap ☆ in Stock lookup to add.
+   Server: patch278_watch_items.sql (read-only watch_items, same access + blind-count rule as stock_lookup). Nothing here writes data. */
+const P278_I18N = {
+  zh:{d_watch:'我的关注', wt_hint:'你关注的货：账面库存、每天卖几个、够卖几天、这 7 天 vs 前 7 天。在“库存查询”点 ☆ 加货。', wt_empty:'还没有关注的货。点下面“加货”，查到货后点 ☆。', wt_add:'加货', wt_follow:'关注', wt_following:'已关注', wt_full:'最多关注 40 个货。', wt_added:'已加入我的关注', wt_removed:'已去掉', wt_notfound:'找不到这个货号', wt_my:'我的店', wt_all:'全部', wt_7:'7 天卖', wt_p7:'前 7 天', wt_pd:'每天', wt_days:'够卖', wt_day_u:'天', wt_neg:'账面低于 0，账不对，请点货', wt_low:'快卖完', wt_stores:'每个地点', wt_last:'最后卖'},
+  en:{d_watch:'My watched items', wt_hint:'Items you watch: book stock, sold per day, days left, this 7 days vs the 7 before. Tap ☆ in Stock lookup to add one.', wt_empty:'No watched items yet. Tap "Add item" below, find it, then tap ☆.', wt_add:'Add item', wt_follow:'Watch', wt_following:'Watching', wt_full:'You can watch 40 items at most.', wt_added:'Added to My watched items', wt_removed:'Removed', wt_notfound:'Item code not found', wt_my:'My store', wt_all:'All', wt_7:'Sold 7d', wt_p7:'7d before', wt_pd:'Per day', wt_days:'Days left', wt_day_u:'d', wt_neg:'Book below zero: book is wrong, please count', wt_low:'Running low', wt_stores:'Each place', wt_last:'Last sold'},
+  ms:{d_watch:'Barang pantauan saya', wt_hint:'Barang yang anda pantau: stok buku, jualan sehari, hari lagi, 7 hari ini vs 7 hari sebelumnya. Ketik ☆ dalam Semak stok untuk tambah.', wt_empty:'Belum ada barang pantauan. Ketik "Tambah barang", cari, kemudian ketik ☆.', wt_add:'Tambah barang', wt_follow:'Pantau', wt_following:'Dipantau', wt_full:'Paling banyak 40 barang.', wt_added:'Ditambah ke pantauan', wt_removed:'Dibuang', wt_notfound:'Kod barang tidak dijumpai', wt_my:'Kedai saya', wt_all:'Semua', wt_7:'Jual 7h', wt_p7:'7h sebelum', wt_pd:'Sehari', wt_days:'Hari lagi', wt_day_u:'h', wt_neg:'Buku bawah sifar: buku salah, sila kira', wt_low:'Hampir habis', wt_stores:'Setiap tempat', wt_last:'Jual terakhir'},
+};
+Object.keys(P278_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P278_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P278_I18N[l][k]; }); });
+function p278Get(){ try{ const a = JSON.parse(localStorage.getItem(appsStoreKey('watch')) || '[]'); return Array.isArray(a) ? a.filter(x => typeof x === 'string' && x).slice(0, 40) : []; }catch(err){ return []; } }
+function p278Set(a){ try{ localStorage.setItem(appsStoreKey('watch'), JSON.stringify(a.slice(0, 40))); }catch(err){} }
+function p278Toggle(code){   // returns true when the item is watched after the tap
+  const a = p278Get(), i = a.indexOf(code);
+  if(i >= 0){ a.splice(i, 1); p278Set(a); toast(t('wt_removed')); return false; }
+  if(a.length >= 40){ toast(t('wt_full')); return false; }
+  a.push(code); p278Set(a); toast(t('wt_added')); return true;
+}
+function p278Star(code){   // ☆ / ★ button for one item (used in Stock lookup)
+  const on = p278Get().includes(code);
+  const b = el(`<button class="btn ghost" type="button" style="padding:2px 8px; font-size:12.5px; white-space:nowrap;"></button>`);
+  const paint = w => { b.textContent = (w ? '★ ' + t('wt_following') : '☆ ' + t('wt_follow')); b.style.color = w ? 'var(--warn,#b7791f)' : ''; };
+  paint(on);
+  b.onclick = e => { e.stopPropagation(); paint(p278Toggle(code)); };
+  return b;
+}
+function openWatchItems(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  const sb = appsStoreBranch();
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('wt_hint'))}</p>`));
+  body.appendChild(box);
+  const add = el(`<button class="btn" type="button" style="margin-top:8px;">+ ${esc(t('wt_add'))}</button>`);
+  add.onclick = () => { closeSheet(); openStockLookup(); };
+  body.appendChild(add);
+  const days = v => v == null || Number(v) < 0 ? '—' : `<span${Number(v) < 3 ? ' style="color:var(--warn,#b7791f); font-weight:700;"' : ''}>${p271Num(v, 1)} ${esc(t('wt_day_u'))}</span>`;   // below-zero book: days mean nothing
+  const load = () => {
+    const codes = p278Get();
+    if(!codes.length){ box.innerHTML = ''; box.appendChild(p271Empty(t('wt_empty'))); return; }
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('watch_items', {p_codes: codes}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const it = (r && Array.isArray(r.items)) ? r.items : [];
+      if(r && r.sales_to) box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">POS → ${esc(dayRepDate(r.sales_to))}</p>`));
+      it.forEach(x => {
+        const st = Array.isArray(x.stores) ? x.stores : [];
+        const mine = sb ? st.find(s => s.loc === sb) : null;
+        const s7 = Number(x.sold_7) || 0, p7 = Number(x.sold_prev7) || 0;
+        const chg = p7 > 0 ? Math.round((s7 - p7) / p7 * 100) : null;
+        const flags = [];
+        if(x.total != null && Number(x.total) < 0) flags.push(`<span class="pill critical">${esc(t('wt_neg'))}</span>`);
+        else if(x.days != null && Number(x.days) < 3 && Number(x.per_day) > 0) flags.push(`<span class="pill warn">${esc(t('wt_low'))}</span>`);
+        if(mine && mine.qty != null && Number(mine.qty) < 0) flags.push(`<span class="pill critical">${esc(sb)} ${esc(t('wt_neg'))}</span>`);
+        else if(mine && mine.days != null && Number(mine.days) < 3) flags.push(`<span class="pill warn">${esc(sb)} ${esc(t('wt_low'))}</span>`);
+        const card = el(`<div style="margin:0 0 10px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;"></div>`);
+        const head = el(`<div style="display:flex; gap:6px; align-items:flex-start;"><div style="flex:1; min-width:0;"><div style="font-weight:700;">${esc(x.found ? (x.name || x.code) : t('wt_notfound'))}</div><div class="hint" style="margin:0;">${esc(x.code)}${x.uom ? ' · ' + esc(x.uom) : ''}${x.price != null ? ' · RM ' + p271Num(x.price, 2) : ''}${x.last_sold ? ' · ' + esc(t('wt_last')) + ' ' + esc(dayRepDate(x.last_sold)) : ''}</div></div></div>`);
+        head.appendChild(p278Star(x.code));
+        card.appendChild(head);
+        const row = (lbl, qty, pd, dd, s7v) => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(lbl) + '</b>', true)}${p271Td(qty == null ? '—' : `<span${Number(qty) < 0 ? ' style="color:var(--critical,#c0392b); font-weight:700;"' : ''}>${p271Num(qty)}</span>`)}${p271Td(p271Num(pd, 1))}${p271Td(days(dd))}${p271Td(p271Num(s7v))}</tr>`;
+        const head2 = p271Th('', true) + p271Th(esc(t('hl_qty'))) + p271Th(esc(t('wt_pd'))) + p271Th(esc(t('wt_days'))) + p271Th(esc(t('wt_7')));
+        if(x.found) card.appendChild(el(`<div style="margin-top:4px;">${p271Tbl(head2, (mine ? row(t('wt_my') + ' ' + sb, mine.qty, mine.per_day, mine.days, mine.sold_7) : '') + row(t('wt_all'), x.total, x.per_day, x.days, x.sold_7))}</div>`));
+        if(x.found) card.appendChild(el(`<div class="hint" style="margin:4px 0 0;">${esc(t('wt_7'))} ${p271Num(s7)} · ${esc(t('wt_p7'))} ${p271Num(p7)}${chg == null ? '' : ' · ' + p276Chg(chg, 0, '%')}</div>`));
+        if(flags.length) card.appendChild(el(`<div style="margin-top:4px; display:flex; flex-wrap:wrap; gap:4px;">${flags.join('')}</div>`));
+        if(st.length){
+          const det = el(`<details style="margin-top:4px;"><summary class="hint" style="cursor:pointer;">${esc(t('wt_stores'))} (${st.length})</summary></details>`);
+          det.appendChild(el(p271Tbl(head2, st.map(s => row(s.loc, s.qty, s.per_day, s.days, s.sold_7)).join(''))));
+          card.appendChild(det);
+        }
+        box.appendChild(card);
+      });
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_watch'), body);
   load();
 }
 function notifIcon(id){
