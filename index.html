@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-07.375';
+const APP_BUILD = '2026-12-07.376';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19188,6 +19188,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
+  if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm){   // the Daily exceptions chips (HQ only)
     till.push(T('d_till', 'alert', 'c-red', () => openTillPatterns(), {label: t('till_title'), kwKeys: ['till_title']}));
     till.push(T('d_posi', 'alert', 'c-orange', () => openPosIntegrity(), {label: t('posi_title'), kwKeys: ['posi_title']}));
@@ -19753,6 +19754,81 @@ function openWatchItems(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_watch'), body);
+  load();
+}
+/* ---------- patch 280 (7 Dec 2026): Data page round 10 (owner "do the next round"): 退货报损 Returns & write-offs - the last ½ (采购退货) on the comparison list.
+   HQ only (values at cost). Server: patch280_returns_report.sql (read-only returns_report, App stock-outs from acc.stock_out_post).
+   Goods returns, empties (keg/crate deposit) and disposals are kept apart; "not in AutoCount" (failed) is listed apart, not in the totals. Nothing here writes data. */
+const P280_I18N = {
+  zh:{d_returns:'退货报损', rt_hint:'App 退给供应商的货和丢掉的货（成本价，只算已进 AutoCount 的）。空桶空箱是押金，分开算。', rt_ret:'退货给供应商', rt_cn:'贷项单 (CN)', rt_cash:'退现金', rt_nomark:'没写怎样退', rt_emp:'空桶 / 空箱（押金）', rt_dis:'丢掉（我们亏）', rt_docs:'单', rt_sup:'每个供应商', rt_bought:'同期进货', rt_pct:'退货 %', rt_why:'主要原因', rt_store:'每间店', rt_reason:'原因', rt_items:'退最多的货', rt_failed:'没进 AutoCount', rt_failed_hint:'App 送出了，但 AutoCount 没收到。不算在上面的数里。', rt_none:'这段时间没有退货。', rt_qty:'数量', rt_since:'资料从', rt_high:'退货高', rt_k_return:'退货', rt_k_disposal:'丢掉', rt_k_empties:'空桶',
+      rsn_expired:'过期', rsn_damaged:'坏了', rsn_recall:'回收', rsn_excess:'太多', rsn_wrong_item:'送错', rsn_spoilt:'坏掉', rsn_empties:'空桶空箱', rsn_other:'其他'},
+  en:{d_returns:'Returns & write-offs', rt_hint:'Goods the App sent back to suppliers or threw away (at cost, only what is in AutoCount). Empty kegs and crates are a deposit, kept apart.', rt_ret:'Returned to suppliers', rt_cn:'Credit note (CN)', rt_cash:'Cash refund', rt_nomark:'Way not marked', rt_emp:'Empty kegs / crates (deposit)', rt_dis:'Thrown away (our loss)', rt_docs:'docs', rt_sup:'Each supplier', rt_bought:'Bought same days', rt_pct:'Return %', rt_why:'Main reason', rt_store:'Each store', rt_reason:'Reason', rt_items:'Most returned items', rt_failed:'Not in AutoCount', rt_failed_hint:'The App sent these but AutoCount did not take them. Not in the figures above.', rt_none:'No returns in these days.', rt_qty:'Qty', rt_since:'Data from', rt_high:'High returns', rt_k_return:'Return', rt_k_disposal:'Thrown', rt_k_empties:'Empties',
+      rsn_expired:'Expired', rsn_damaged:'Damaged', rsn_recall:'Recall', rsn_excess:'Too many', rsn_wrong_item:'Wrong item', rsn_spoilt:'Spoilt', rsn_empties:'Empties', rsn_other:'Other'},
+  ms:{d_returns:'Pulangan & hapus kira', rt_hint:'Barang yang App pulangkan ke pembekal atau buang (harga kos, hanya yang ada dalam AutoCount). Tong dan krat kosong ialah deposit, diasingkan.', rt_ret:'Dipulang ke pembekal', rt_cn:'Nota kredit (CN)', rt_cash:'Bayaran balik tunai', rt_nomark:'Cara tidak ditanda', rt_emp:'Tong / krat kosong (deposit)', rt_dis:'Dibuang (rugi kita)', rt_docs:'dok', rt_sup:'Setiap pembekal', rt_bought:'Dibeli hari sama', rt_pct:'% pulangan', rt_why:'Sebab utama', rt_store:'Setiap kedai', rt_reason:'Sebab', rt_items:'Barang paling banyak dipulang', rt_failed:'Tiada dalam AutoCount', rt_failed_hint:'App hantar tetapi AutoCount tidak terima. Tidak dikira di atas.', rt_none:'Tiada pulangan dalam tempoh ini.', rt_qty:'Kuantiti', rt_since:'Data dari', rt_high:'Pulangan tinggi', rt_k_return:'Pulangan', rt_k_disposal:'Buang', rt_k_empties:'Kosong',
+      rsn_expired:'Luput', rsn_damaged:'Rosak', rsn_recall:'Tarik balik', rsn_excess:'Terlebih', rsn_wrong_item:'Salah barang', rsn_spoilt:'Rosak', rsn_empties:'Tong kosong', rsn_other:'Lain'},
+};
+Object.keys(P280_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P280_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P280_I18N[l][k]; }); });
+function p280Rsn(r){ const k = 'rsn_' + String(r || 'other'); return (I18N.en && k in I18N.en) ? t(k) : String(r || ''); }
+function openReturns(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let days = 90;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('rt_hint'))}</p>`));
+  p271Chips(body, [[30, '30d'], [90, '90d'], [180, '180d']], days, k => { days = k; load(); });
+  body.appendChild(box);
+  const rm = v => 'RM ' + p271Num(v, 2);
+  const kindLbl = k => esc(t('rt_k_' + k));
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('returns_report', {p_days: days}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      const tt = (r && r.totals) || {};
+      if(r && r.first_record && r.from && r.first_record > r.from) box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('rt_since'))} ${esc(dayRepDate(r.first_record))}</p>`));
+      const ret = Number(tt.return_rm) || 0, cn = Number(tt.cn_rm) || 0, cash = Number(tt.cash_rm) || 0;
+      const sumRow = (lbl, v, extra, bold) => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td((bold ? '<b>' : '') + esc(lbl) + (bold ? '</b>' : ''), true)}${p271Td((bold ? '<b>' : '') + rm(v) + (bold ? '</b>' : ''))}${p271Td(extra || '')}</tr>`;
+      box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(''),
+        sumRow(t('rt_ret'), ret, p271Num(tt.return_docs) + ' ' + esc(t('rt_docs')), true)
+        + sumRow('· ' + t('rt_cn'), cn) + sumRow('· ' + t('rt_cash'), cash) + sumRow('· ' + t('rt_nomark'), Math.round((ret - cn - cash) * 100) / 100)
+        + sumRow(t('rt_dis'), tt.disposal_rm, p271Num(tt.disposal_docs) + ' ' + esc(t('rt_docs')), true)
+        + sumRow(t('rt_emp'), tt.empties_rm, '', true))));
+      const su = Array.isArray(r && r.suppliers) ? r.suppliers : [];
+      if(!su.length && !(Number(tt.disposal_rm) > 0) && !(Number(tt.empties_rm) > 0)) box.appendChild(p271Empty(t('rt_none')));
+      if(su.length){
+        box.appendChild(el(`<h4 style="margin:12px 0 4px;">${esc(t('rt_sup'))}</h4>`));
+        box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('rt_bought'))) + p271Th(esc(t('rt_pct'))) + p271Th(esc(t('rt_why'))),
+          su.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(s.name || s.code || '')}</b><div class="hint" style="margin:0;">${esc(s.code || '')}</div>`, true)}${p271Td(p271Num(s.rm, 2))}${p271Td(s.bought == null ? '—' : p271Num(s.bought, 2))}${p271Td(s.pct == null ? '—' : `<span class="pill ${s.pct >= 5 ? 'critical' : (s.pct >= 2 ? 'warn' : 'ok')}">${p271Num(s.pct, 1)}%</span>`)}${p271Td(esc(p280Rsn(s.top_reason)))}</tr>`).join(''))));
+      }
+      const st = Array.isArray(r && r.stores) ? r.stores : [];
+      if(st.length){
+        box.appendChild(el(`<h4 style="margin:12px 0 4px;">${esc(t('rt_store'))}</h4>`));
+        box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(kindLbl('return')) + p271Th(kindLbl('disposal')) + p271Th(kindLbl('empties')),
+          st.map(s => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.b || '') + '</b>', true)}${p271Td(p271Num(s.return_rm, 2))}${p271Td(p271Num(s.disposal_rm, 2))}${p271Td(p271Num(s.empties_rm, 2))}</tr>`).join(''))));
+      }
+      const rs = Array.isArray(r && r.reasons) ? r.reasons : [];
+      if(rs.length){
+        box.appendChild(el(`<h4 style="margin:12px 0 4px;">${esc(t('rt_reason'))}</h4>`));
+        box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('') + p271Th('RM') + p271Th('#'),
+          rs.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(p280Rsn(x.reason)) + '</b>', true)}${p271Td(kindLbl(x.kind))}${p271Td(p271Num(x.rm, 2))}${p271Td(p271Num(x.lines))}</tr>`).join(''))));
+      }
+      const it = Array.isArray(r && r.items) ? r.items : [];
+      if(it.length){
+        const det = el(`<details style="margin-top:12px;"><summary style="cursor:pointer; font-weight:700;">${esc(t('rt_items'))} (${it.length})</summary></details>`);
+        det.appendChild(el(p271Tbl(p271Th('', true) + p271Th('') + p271Th(esc(t('rt_qty'))) + p271Th('RM'),
+          it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code || '')}</b><div class="hint" style="margin:0;">${esc(x.code || '')}${x.stores ? ' · ' + p271Num(x.stores) + ' BR' : ''}</div>`, true)}${p271Td(kindLbl(x.kind))}${p271Td(p271Num(x.qty) + (x.unit ? ' ' + esc(x.unit) : ''))}${p271Td(p271Num(x.rm, 2))}</tr>`).join(''))));
+        box.appendChild(det);
+      }
+      const fl = Array.isArray(r && r.failed) ? r.failed : [];
+      if(fl.length){
+        const det = el(`<details style="margin-top:12px;"><summary style="cursor:pointer; font-weight:700; color:var(--critical,#c0392b);">${esc(t('rt_failed'))}: ${p271Num(tt.failed_docs)} ${esc(t('rt_docs'))} · ${rm(tt.failed_rm)}</summary></details>`);
+        det.appendChild(el(`<p class="hint" style="margin:4px 0;">${esc(t('rt_failed_hint'))}</p>`));
+        det.appendChild(el(p271Tbl(p271Th('', true) + p271Th('') + p271Th('RM'),
+          fl.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.ref || '')}</b><div class="hint" style="margin:0;">${esc(x.b || '')} · ${esc(dayRepDate(x.date))}${x.supplier ? ' · ' + esc(x.supplier) : ''}</div>`, true)}${p271Td(kindLbl(x.kind))}${p271Td(p271Num(x.rm, 2))}</tr>`).join(''))));
+        box.appendChild(det);
+      }
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_returns'), body);
   load();
 }
 function notifIcon(id){
