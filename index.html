@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-07.378';
+const APP_BUILD = '2026-12-08.379';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19172,6 +19172,8 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_abc', 'chart', 'c-orange', () => openAbc(mb)));
   if(adm) sales.push(T('d_trend', 'chart', 'c-blue', () => openSalesTrend(null)));   // patch 276
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_trend', 'chart', 'c-blue', () => openSalesTrend(mb)));
+  if(adm) sales.push(T('d_newi', 'plus', 'c-green', () => openNewItems(null)));   // patch 282: same access as ABC
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_newi', 'plus', 'c-green', () => openNewItems(mb)));
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -19890,6 +19892,63 @@ function openCostCompare(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_cost'), body);
+  load();
+}
+/* ---------- patch 282 (8 Dec 2026): Data page round 12 (owner "do the next round"): 新品表现 New items.
+   Items whose first POS sale (any store) is inside the last 30/60/90 days: how they sell, and which have stopped.
+   Same access as ABC: HQ all stores or one; manager own store. HQ also sees book stock and margin.
+   Server: patch282_new_items.sql (read-only new_items). Nothing here writes data. */
+const P282_I18N = {
+  zh:{d_newi:'新品表现', ni_hint:'最近第一次在 POS 卖的货：卖得怎样，哪些已经停了。', ni_since:'POS 资料从 {d} 开始，在这之前卖过、现在又卖的货也会算新品。', ni_all:'全部', ni_selling:'在卖', ni_slowing:'变慢', ni_stopped:'停了', ni_selling_h:'7 天内有卖', ni_slowing_h:'8–14 天没卖', ni_stopped_h:'15 天以上没卖', ni_items:'个新品', ni_stopped_book:'停了的新品还有账面库存', ni_units:'个', ni_first:'第一次卖', ni_days:'天', ni_pd:'每天', ni_7:'7 天卖', ni_book:'账面', ni_margin:'毛利', ni_last:'最后卖', ni_stores:'间店', ni_none:'这段时间没有新品。'},
+  en:{d_newi:'New items', ni_hint:'Items first sold at POS recently: how they sell, and which have stopped.', ni_since:'POS data starts {d}: an item sold before that and back now also counts as new.', ni_all:'All', ni_selling:'Selling', ni_slowing:'Slowing', ni_stopped:'Stopped', ni_selling_h:'sold in last 7 days', ni_slowing_h:'no sale 8–14 days', ni_stopped_h:'no sale 15+ days', ni_items:'new items', ni_stopped_book:'Stopped new items still on the book', ni_units:'units', ni_first:'First sold', ni_days:'d', ni_pd:'Per day', ni_7:'Sold 7d', ni_book:'Book', ni_margin:'Margin', ni_last:'Last sold', ni_stores:'stores', ni_none:'No new items in these days.'},
+  ms:{d_newi:'Barang baru', ni_hint:'Barang yang baru mula dijual di POS: jualannya, dan yang sudah berhenti.', ni_since:'Data POS bermula {d}: barang yang dijual sebelum itu dan kembali sekarang juga dikira baru.', ni_all:'Semua', ni_selling:'Laku', ni_slowing:'Perlahan', ni_stopped:'Berhenti', ni_selling_h:'dijual dalam 7 hari', ni_slowing_h:'tiada jualan 8–14 hari', ni_stopped_h:'tiada jualan 15+ hari', ni_items:'barang baru', ni_stopped_book:'Barang baru berhenti masih ada stok buku', ni_units:'unit', ni_first:'Mula dijual', ni_days:'h', ni_pd:'Sehari', ni_7:'Jual 7h', ni_book:'Buku', ni_margin:'Margin', ni_last:'Jual terakhir', ni_stores:'kedai', ni_none:'Tiada barang baru dalam tempoh ini.'},
+};
+Object.keys(P282_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P282_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P282_I18N[l][k]; }); });
+function openNewItems(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), days = 60, view = 'all', last = null;
+  if(adm){   // HQ: all stores together, or one store (same picker as ABC)
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    const stores = p271Stores(); fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      fillDd([...new Set(stores.concat(more))].sort());
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('ni_hint'))}</p>`));
+  p271Chips(body, [[30, '30 ' + t('fr_days')], [60, '60 ' + t('fr_days')], [90, '90 ' + t('fr_days')]], days, k => { days = k; load(); });
+  const ch = p271Chips(body, [['all', t('ni_all')], ['selling', t('ni_selling')], ['slowing', t('ni_slowing')], ['stopped', t('ni_stopped')]], view, k => { view = k; paint(); });
+  body.appendChild(box);
+  const pill = s => `<span class="pill ${s === 'selling' ? 'ok' : (s === 'slowing' ? 'warn' : 'critical')}">${esc(t('ni_' + s))}</span>`;
+  const paint = () => {
+    const r = last; if(!r) return;
+    box.innerHTML = '';
+    const c = r.counts || null, all = Array.isArray(r.items) ? r.items : [];
+    if(!c || !all.length){ box.appendChild(p271Empty(t('ni_none'))); return; }
+    [['all', 'items'], ['selling', 'selling'], ['slowing', 'slowing'], ['stopped', 'stopped']].forEach(([k, f]) => { const b = ch.chip(k); if(b) b.textContent = t('ni_' + k) + ' ' + p271Num(c[f]); });
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${p271Num(c.items)} ${esc(t('ni_items'))} · RM ${p271Num(c.rm, 2)}</p>`));
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${pill('selling')} ${esc(t('ni_selling_h'))} · ${pill('slowing')} ${esc(t('ni_slowing_h'))} · ${pill('stopped')} ${esc(t('ni_stopped_h'))}</p>`));
+    if(r.hq && Number(c.stopped_book) > 0) box.appendChild(el(`<p style="margin:0 0 6px;">${esc(t('ni_stopped_book'))}: <b>${p271Num(c.stopped_book)}</b> ${esc(t('ni_units'))}</p>`));
+    const it = all.filter(x => view === 'all' || x.status === view)
+      .sort((a, b) => view === 'stopped' && r.hq ? (Number(b.book) || 0) - (Number(a.book) || 0) : 0);
+    if(!it.length){ box.appendChild(p271Empty(t('ni_none'))); return; }
+    const head = p271Th('', true) + p271Th('RM') + p271Th(esc(t('ni_pd'))) + p271Th(esc(t('ni_7'))) + (r.hq ? p271Th(esc(t('ni_book'))) + p271Th(esc(t('ni_margin'))) : '');
+    const trs = it.slice(0, 200).map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b> ${pill(x.status)}<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(t('ni_first'))} ${esc(dayRepDate(x.first))} (${p271Num(x.live)} ${esc(t('ni_days'))})${r.branch ? '' : ' · ' + p271Num(x.stores) + ' ' + esc(t('ni_stores'))}${x.last ? ' · ' + esc(t('ni_last')) + ' ' + esc(dayRepDate(x.last)) : ''}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${p271Td(p271Num(x.per_day, 1))}${p271Td(p271Num(x.sold_7))}${r.hq ? p271Td(x.book == null ? '—' : `<span${Number(x.book) < 0 ? ' style="color:var(--critical,#c0392b);"' : ''}>${p271Num(x.book)}</span>`) + p271Td(x.margin == null ? '—' : p271Num(x.margin, 1) + '%') : ''}</tr>`).join('');
+    box.appendChild(el(p271Tbl(head, trs)));
+    if(r.data_from) box.appendChild(el(`<p class="hint" style="margin:6px 0 0;">${esc(t('ni_since').replace('{d}', dayRepDate(r.data_from)))}</p>`));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('new_items', {p_branch: br || null, p_days: days}).then(r => {
+      if(seq !== S.p271Seq) return;
+      last = r || {}; paint();
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_newi') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 function notifIcon(id){
