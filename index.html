@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-08.379';
+const APP_BUILD = '2026-12-08.380';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19174,6 +19174,8 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_trend', 'chart', 'c-blue', () => openSalesTrend(mb)));
   if(adm) sales.push(T('d_newi', 'plus', 'c-green', () => openNewItems(null)));   // patch 282: same access as ABC
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_newi', 'plus', 'c-green', () => openNewItems(mb)));
+  if(adm) sales.push(T('d_cat', 'grid', 'c-purple', () => openCategorySales(null)));   // patch 283: same access as ABC
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_cat', 'grid', 'c-purple', () => openCategorySales(mb)));
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -19949,6 +19951,76 @@ function openNewItems(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_newi') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* ---------- patch 283 (8 Dec 2026): Data page round 13 (owner "do the next round"): 品类销售 Category sales.
+   Each AutoCount item group: sales this period vs the same number of days before, share of goods sales, items sold.
+   Tap a category for its top 40 items. Same access as ABC: HQ all stores or one; manager own store. HQ also sees margin.
+   E-PAY, reloads, vouchers and expenses are not goods: left out and shown as one line.
+   Server: patch283_category_sales.sql (read-only category_sales). Nothing here writes data. */
+const P283_I18N = {
+  zh:{d_cat:'品类销售', cg_hint:'每个类别卖多少，和前一段同样天数比。点一个类别看里面的货。', cg_goods:'货品销售', cg_prev:'前一段', cg_share:'占比', cg_chg:'变化', cg_gp:'毛利', cg_items:'种货', cg_skip:'不算在内（E-PAY、充值、礼券、费用）', cg_nocost:'没有进价、不算毛利的销售', cg_back:'← 全部类别', cg_none:'这段时间没有销售。', cg_top:'卖最多的 40 种'},
+  en:{d_cat:'Category sales', cg_hint:'Sales of each category vs the same number of days before. Tap a category to see its items.', cg_goods:'Goods sales', cg_prev:'before', cg_share:'Share', cg_chg:'Change', cg_gp:'Margin', cg_items:'items', cg_skip:'Not counted (E-PAY, reloads, vouchers, expenses)', cg_nocost:'Sales with no cost, left out of margin', cg_back:'← All categories', cg_none:'No sales in these days.', cg_top:'Top 40 items'},
+  ms:{d_cat:'Jualan ikut kategori', cg_hint:'Jualan setiap kategori vs tempoh sama sebelumnya. Tekan kategori untuk lihat barangnya.', cg_goods:'Jualan barang', cg_prev:'sebelum', cg_share:'Bahagian', cg_chg:'Perubahan', cg_gp:'Margin', cg_items:'barang', cg_skip:'Tidak dikira (E-PAY, tambah nilai, baucar, perbelanjaan)', cg_nocost:'Jualan tanpa kos, tidak dalam margin', cg_back:'← Semua kategori', cg_none:'Tiada jualan dalam tempoh ini.', cg_top:'40 barang teratas'},
+};
+Object.keys(P283_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P283_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P283_I18N[l][k]; }); });
+function openCategorySales(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), days = 28, grp = null, grpName = '';
+  if(adm){   // HQ: all stores together, or one store (same picker as ABC)
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`), dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    const stores = p271Stores(); fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      fillDd([...new Set(stores.concat(more))].sort());
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('cg_hint'))}</p>`));
+  p271Chips(body, [[7, '7 ' + t('fr_days')], [28, '28 ' + t('fr_days')], [90, '90 ' + t('fr_days')]], days, k => { days = k; load(); });
+  body.appendChild(box);
+  const range = r => `${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${esc(t('cg_prev'))} ${esc(dayRepDate(r.prev_from))} – ${esc(dayRepDate(r.prev_to))}`;
+  const paint = r => {
+    box.innerHTML = '';
+    const c = r.totals || null, gs = Array.isArray(r.groups) ? r.groups : [];
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${range(r)}</p>`));
+    if(!c || !gs.length){ box.appendChild(p271Empty(t('cg_none'))); return; }
+    if(grp){   // one category: its top items
+      const back = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('cg_back'))}</button>`);
+      back.onclick = () => { grp = null; load(); };
+      box.appendChild(back);
+      const g = gs.find(x => x.g === grp) || {};
+      box.appendChild(el(`<p style="margin:0 0 6px;"><b>${esc(grpName || g.name || grp)}</b> · RM ${p271Num(g.rm, 2)} (${p276Chg(g.chg, 1, '%')})${r.hq && g.gp_pct != null ? ` · ${esc(t('cg_gp'))} ${p271Num(g.gp_pct, 1)}%` : ''}</p>`));
+      const it = Array.isArray(r.items) ? r.items : [];
+      if(!it.length){ box.appendChild(p271Empty(t('cg_none'))); return; }
+      box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('cg_top'))}</p>`));
+      const head = p271Th('', true) + p271Th('RM') + p271Th(esc(t('cg_chg'))) + (r.hq ? p271Th(esc(t('cg_gp'))) : '');
+      const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b><div class="hint" style="margin:0;">${esc(x.code)} · ${p271Num(x.qty)} ${esc(t('ni_units'))} · ${esc(t('cg_prev'))} RM ${p271Num(x.rm_prev, 2)}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${p271Td(p276Chg(x.chg, 1, '%'))}${r.hq ? p271Td(x.gp_pct == null ? '—' : p271Num(x.gp_pct, 1) + '%') : ''}</tr>`).join('');
+      box.appendChild(el(p271Tbl(head, trs)));
+      return;
+    }
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div>${esc(t('cg_goods'))}: <b>RM ${p271Num(c.rm, 2)}</b> ${p276Chg(c.chg, 1, '%')}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('cg_prev'))}: RM ${p271Num(c.rm_prev, 2)}</div>
+      ${r.hq && c.gp_pct != null ? `<div style="margin-top:4px;">${esc(t('cg_gp'))}: <b>${p271Num(c.gp_pct, 1)}%</b></div>` : ''}
+      ${r.hq && Number(c.no_cost_rm) > 0 ? `<div class="hint" style="margin:2px 0 0;">${esc(t('cg_nocost'))}: RM ${p271Num(c.no_cost_rm, 2)}</div>` : ''}
+      <div class="hint" style="margin:2px 0 0;">${esc(t('cg_skip'))}: RM ${p271Num(c.skipped_rm, 2)} (${esc(t('cg_prev'))} RM ${p271Num(c.skipped_prev, 2)})</div></div>`));
+    const head = p271Th('', true) + p271Th('RM') + p271Th(esc(t('cg_chg'))) + p271Th(esc(t('cg_share'))) + (r.hq ? p271Th(esc(t('cg_gp'))) : '');
+    const tb = el(p271Tbl(head, gs.map((x, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.name || x.g)}</b><div class="hint" style="margin:0;">${esc(x.g)} · ${p271Num(x.items)} ${esc(t('cg_items'))}</div>`, true)}${p271Td(p271Num(x.rm, 2))}${p271Td(p276Chg(x.chg, 1, '%'))}${p271Td(p271Num(x.share, 1) + '%')}${r.hq ? p271Td(x.gp_pct == null ? '—' : p271Num(x.gp_pct, 1) + '%') : ''}</tr>`).join('')));
+    tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { const x = gs[Number(tr.dataset.i)]; if(!x) return; grp = x.g; grpName = x.name || x.g; load(); }; });
+    box.appendChild(tb);
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('category_sales', {p_branch: br || null, p_days: days, p_group: grp}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_cat') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 function notifIcon(id){
