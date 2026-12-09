@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.382';
+const APP_BUILD = '2026-12-09.383';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19187,6 +19187,7 @@ function appsDataGroups(){
   }
   if(sb || adm) stock.push(T('d_hilo', 'box', 'c-purple', () => openStockHilo(sb)));   // patch 271
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
+  if(adm || isManager()) stock.push(T('d_grn', 'box', 'c-blue', () => openGrnList()));   // patch 286: goods received by month and supplier (RM = HQ only)
   stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
   stock.push(T('d_watch', 'bell', 'c-amber', () => openWatchItems(), {count: p278Get().length}));   // patch 278: everyone, list kept on this phone
   if(adm) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(null)));   // patch 284: same access as ABC
@@ -20167,6 +20168,77 @@ function openTransferSuggest(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_xfer'), body);
+  load();
+}
+/* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
+   Owner: "in app how to check a list of invoices by month and supplier for goods received".
+   Pick a month (chips) and optionally a store -> one row per supplier (receipts, lines, qty) -> tap a supplier -> its receipts
+   (date, store, supplier invoice/DO no, App ref, AutoCount no). RM = price on the supplier paper, HQ only (cost is private).
+   Admin: all stores; manager: own store(s) (server checks). Read-only: server patch286_grn_list.sql (public.grn_list). */
+const P286_I18N = {
+  zh:{d_grn:'收货清单', gl_hint:'选月份，看每个供应商收了多少张单。点供应商看每一张单。', gl_docs:'张单', gl_lines:'行', gl_qty:'数量', gl_last:'最近', gl_sup:'供应商', gl_back:'← 全部供应商', gl_none:'这个月没有收货。', gl_nono:'没有发票号', gl_ac:'AutoCount', gl_wait:'还没进 AutoCount', gl_void:'张已作废（不算）', gl_total:'共', gl_sups:'个供应商', gl_kind_invoice:'发票', gl_kind_do:'送货单', gl_kind_unknown:'单据'},
+  en:{d_grn:'Goods received list', gl_hint:'Pick a month to see how many receipts each supplier has. Tap a supplier to see every receipt.', gl_docs:'receipts', gl_lines:'lines', gl_qty:'Qty', gl_last:'Last', gl_sup:'Supplier', gl_back:'← All suppliers', gl_none:'No goods received this month.', gl_nono:'no invoice no.', gl_ac:'AutoCount', gl_wait:'not in AutoCount yet', gl_void:'voided (not counted)', gl_total:'Total', gl_sups:'suppliers', gl_kind_invoice:'Invoice', gl_kind_do:'DO', gl_kind_unknown:'Paper'},
+  ms:{d_grn:'Senarai terima barang', gl_hint:'Pilih bulan untuk lihat bilangan resit setiap pembekal. Tekan pembekal untuk lihat setiap resit.', gl_docs:'resit', gl_lines:'baris', gl_qty:'Kuantiti', gl_last:'Terakhir', gl_sup:'Pembekal', gl_back:'← Semua pembekal', gl_none:'Tiada terima barang bulan ini.', gl_nono:'tiada no. invois', gl_ac:'AutoCount', gl_wait:'belum masuk AutoCount', gl_void:'dibatalkan (tidak dikira)', gl_total:'Jumlah', gl_sups:'pembekal', gl_kind_invoice:'Invois', gl_kind_do:'DO', gl_kind_unknown:'Kertas'}
+};
+Object.keys(P286_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P286_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P286_I18N[l][k]; }); });
+function openGrnList(){
+  const adm = isAdmin();
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', mon = '', sup = null, months = [];
+  const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`);
+  const dd = sel.querySelector('select');
+  dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + p271Stores().map(b => `<option>${esc(b)}</option>`).join('');
+  dd.onchange = e => { br = e.target.value; sup = null; load(); };
+  body.appendChild(sel);
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('gl_hint'))}</p>`));
+  const chipBox = el('<div></div>');
+  body.appendChild(chipBox);
+  body.appendChild(box);
+  const drawChips = () => {
+    chipBox.innerHTML = '';
+    if(months.length) p271Chips(chipBox, months.map(m => [m, m]), mon, k => { mon = k; sup = null; load(); });
+  };
+  const fmtRm = v => v == null ? '' : ' · RM ' + p271Num(v, 2);
+  const paint = r => {
+    box.innerHTML = '';
+    if(Array.isArray(r.months) && r.months.join() !== months.join()){ months = r.months; mon = r.month; drawChips(); }
+    const c = r.totals || {};
+    const head = `<p class="hint" style="margin:0 0 6px;"><b>${esc(r.month)}</b> · ${esc(t('gl_total'))} <b>${p271Num(c.docs)}</b> ${esc(t('gl_docs'))} · <b>${p271Num(c.suppliers)}</b> ${esc(t('gl_sups'))}${fmtRm(c.rm)}${Number(r.void) ? ` · ${p271Num(r.void)} ${esc(t('gl_void'))}` : ''}</p>`;
+    if(sup){
+      const docs = Array.isArray(r.docs) ? r.docs : [];
+      const back = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('gl_back'))}</button>`);
+      back.onclick = () => { sup = null; load(); };
+      box.appendChild(back);
+      box.appendChild(el(`<p style="margin:0 0 6px;"><b>${esc(sup.name || sup.code)}</b><span class="hint" style="margin:0;"> · ${esc(sup.code)} · ${p271Num(docs.length)} ${esc(t('gl_docs'))}</span></p>`));
+      if(!docs.length){ box.appendChild(p271Empty(t('gl_none'))); return; }
+      const trs = docs.map(x => {
+        const kind = t('gl_kind_' + (x.kind === 'invoice' || x.kind === 'do' ? x.kind : 'unknown'));
+        const ac = x.ac ? `${esc(t('gl_ac'))} ${esc(x.ac)}` : `<span style="color:#B9770E;">${esc(t('gl_wait'))}</span>`;
+        return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(dayRepDate(x.d))}</b> · ${esc(x.b || '')}
+          <div style="margin:0;">${esc(kind)} <b>${x.no ? esc(x.no) : '<span class="hint" style="margin:0;">' + esc(t('gl_nono')) + '</span>'}</b></div>
+          <div class="hint" style="margin:0;">${esc(x.ref || '')} · ${ac}</div>`, true)}${p271Td(p271Num(x.lines) + ' ' + esc(t('gl_lines')) + '<div class="hint" style="margin:0;">' + p271Num(x.qty) + (x.rm == null ? '' : '<br>RM ' + p271Num(x.rm, 2)) + '</div>')}</tr>`;
+      }).join('');
+      box.appendChild(el(p271Tbl('', trs)));
+      return;
+    }
+    box.appendChild(el(head));
+    const su = Array.isArray(r.suppliers) ? r.suppliers : [];
+    if(!su.length){ box.appendChild(p271Empty(t('gl_none'))); return; }
+    const hd = p271Th(esc(t('gl_sup')), true) + p271Th(esc(t('gl_docs'))) + p271Th(esc(t('gl_lines'))) + p271Th(esc(t('gl_qty'))) + (adm ? p271Th('RM') : '');
+    const trs = su.map((x, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(esc(x.name || x.code) + `<div class="hint" style="margin:0;">${esc(x.code)} · ${esc(t('gl_last'))} ${esc(dayRepDate(x.last))}</div>`, true)}${p271Td('<b>' + p271Num(x.docs) + '</b>')}${p271Td(p271Num(x.lines))}${p271Td(p271Num(x.qty))}${adm ? p271Td(p271Num(x.rm, 2)) : ''}</tr>`).join('');
+    const tb = el(p271Tbl(hd, trs));
+    tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { sup = su[Number(tr.getAttribute('data-i'))]; load(); }; });
+    box.appendChild(tb);
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('grn_list', {p_month: mon || null, p_supplier: sup ? sup.code : null, p_branch: br || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_grn'), body);
   load();
 }
 function notifIcon(id){
