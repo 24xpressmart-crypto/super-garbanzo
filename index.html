@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.381';
+const APP_BUILD = '2026-12-09.382';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19191,6 +19191,7 @@ function appsDataGroups(){
   stock.push(T('d_watch', 'bell', 'c-amber', () => openWatchItems(), {count: p278Get().length}));   // patch 278: everyone, list kept on this phone
   if(adm) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(null)));   // patch 284: same access as ABC
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(mb)));
+  if(adm) stock.push(T('d_xfer', 'swap', 'c-teal', () => openTransferSuggest()));   // patch 285: HQ only (cost is private)
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -20096,6 +20097,76 @@ function openStoppedSelling(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_stop') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* ---------- patch 285 (8 Dec 2026): Data page round 15 (owner "do the next round"): 调拨建议 Transfer suggestion.
+   A store with book stock it has not sold for 28 days, and another store that sells the same item most days but
+   is about to run out: suggest moving it (up to 14 days of the receiving store's sales). HQ only (cost is private).
+   'Ready' = the giving store's book moved in the last 60 days; 'Count first' = book untouched 60+ days (may be wrong).
+   Server: patch285_transfer_suggest.sql (read-only transfer_suggest). Nothing here writes data or keys a transfer. */
+const P285_I18N = {
+  zh:{d_xfer:'调拨建议', tf_hint:'一间店有货但 28 天没卖，另一间店天天卖却快没货：建议搬过去（够卖 14 天）。搬之前先去给货的店数一数，确定真的有货。', tf_ready:'可以搬', tf_count:'先盘点', tf_all:'全部', tf_lines:'条建议', tf_value:'成本', tf_ready_n:'可以搬', tf_count_n:'先盘点（账上 60 天没动，可能是错的）', tf_neg:'收货店账上是负数：货可能早就搬了但没打调拨单。先查。', tf_from:'从', tf_to:'搬到', tf_book:'账上', tf_lastsold:'最后卖出', tf_nosale:'一年没卖', tf_moved:'账上最后变动', tf_sells:'每天卖', tf_below0:'账上负数', tf_qty:'搬几个', tf_none:'没有调拨建议。', tf_top:'只列出成本最大的', tf_to_date:'POS 资料到', tf_nocost:'没有成本'},
+  en:{d_xfer:'Transfer suggestion', tf_hint:'One store has stock it has not sold for 28 days; another store sells it most days but is about to run out: move it (enough for 14 days). Count at the giving store first to make sure the goods are really there.', tf_ready:'Ready', tf_count:'Count first', tf_all:'All', tf_lines:'suggestions', tf_value:'at cost', tf_ready_n:'ready to move', tf_count_n:'count first (book untouched 60+ days, may be wrong)', tf_neg:'Receiving store book is below zero: the goods may have moved already without a transfer keyed. Check first.', tf_from:'from', tf_to:'to', tf_book:'book', tf_lastsold:'last sold', tf_nosale:'no sale in a year', tf_moved:'book last moved', tf_sells:'sells a day', tf_below0:'book below zero', tf_qty:'Move', tf_none:'No transfer suggestions.', tf_top:'Showing the biggest', tf_to_date:'POS data to', tf_nocost:'no cost'},
+  ms:{d_xfer:'Cadangan pindahan', tf_hint:'Satu kedai ada stok yang tidak terjual 28 hari; kedai lain jual hampir setiap hari tetapi hampir habis: pindahkan (cukup 14 hari). Kira di kedai pemberi dahulu untuk pastikan barang memang ada.', tf_ready:'Sedia', tf_count:'Kira dahulu', tf_all:'Semua', tf_lines:'cadangan', tf_value:'pada kos', tf_ready_n:'sedia dipindah', tf_count_n:'kira dahulu (buku tidak bergerak 60+ hari, mungkin salah)', tf_neg:'Buku kedai penerima di bawah sifar: barang mungkin sudah dipindah tanpa dokumen pindahan. Semak dahulu.', tf_from:'dari', tf_to:'ke', tf_book:'buku', tf_lastsold:'jualan terakhir', tf_nosale:'tiada jualan setahun', tf_moved:'buku terakhir bergerak', tf_sells:'jual sehari', tf_below0:'buku bawah sifar', tf_qty:'Pindah', tf_none:'Tiada cadangan pindahan.', tf_top:'Hanya yang terbesar', tf_to_date:'Data POS hingga', tf_nocost:'tiada kos'},
+};
+Object.keys(P285_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P285_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P285_I18N[l][k]; }); });
+function openTransferSuggest(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', kind = 'ready';
+  const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`);
+  const dd = sel.querySelector('select');
+  const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+  fillDd(p271Stores());
+  dd.onchange = e => { br = e.target.value; load(); };
+  body.appendChild(sel);
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('tf_hint'))}</p>`));
+  p271Chips(body, [['ready', t('tf_ready')], ['count', t('tf_count')], ['all', t('tf_all')]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const paint = r => {
+    box.innerHTML = '';
+    const c = r.totals || {}, it = Array.isArray(r.items) ? r.items : [];
+    if(Array.isArray(r.stores) && r.stores.length) fillDd(r.stores);   // stores trading on the last POS day
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(t('tf_to_date'))} ${esc(dayRepDate(r.to))}</p>`));
+    const lines = Number(c.lines) || 0, stale = Number(c.stale) || 0, val = Number(c.value) || 0, sval = Number(c.stale_value) || 0;
+    if(lines) box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${p271Num(lines)}</b> ${esc(t('tf_lines'))} · RM <b>${p271Num(val, 2)}</b> ${esc(t('tf_value'))}</div>
+      <div class="hint" style="margin:2px 0 0;">${p271Num(lines - stale)} ${esc(t('tf_ready_n'))}: RM ${p271Num(val - sval, 2)}</div>
+      <div class="hint" style="margin:2px 0 0;">${p271Num(stale)} ${esc(t('tf_count_n'))}: RM ${p271Num(sval, 2)}</div>
+      ${Number(c.neg) ? `<div class="hint" style="margin:2px 0 0; color:#C0392B;">${p271Num(c.neg)} · ${esc(t('tf_neg'))}</div>` : ''}</div>`));
+    if(!it.length){ box.appendChild(p271Empty(t('tf_none'))); return; }
+    const bf = Array.isArray(r.by_from) ? r.by_from : [];
+    if(!r.branch && bf.length){   // tap a giving store to see only its lines
+      const row = el('<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px;"></div>');
+      bf.forEach(s => {
+        const b = el(`<button class="btn small">${esc(t('tf_from'))} ${esc(s.o)} · ${p271Num(s.lines)} · RM ${p271Num(s.value)}</button>`);
+        b.onclick = () => { br = s.o; dd.value = br; load(); };
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    }
+    const shown = kind === 'ready' ? lines - stale : kind === 'count' ? stale : lines;
+    if(!r.branch && shown > it.length) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('tf_top'))} ${p271Num(it.length)} / ${p271Num(shown)}</p>`));
+    const head = p271Th('', true) + p271Th(esc(t('tf_qty'))) + p271Th('RM');
+    const trs = it.map(x => {
+      const sold = x.from_sold ? `${esc(t('tf_lastsold'))} ${esc(dayRepDate(x.from_sold))}` : esc(t('tf_nosale'));
+      const moved = x.from_moved ? ` · ${esc(t('tf_moved'))} ${esc(dayRepDate(x.from_moved))}` : '';
+      const tb = Number(x.to_book) < 0 ? `<b style="color:#C0392B;">${esc(t('tf_below0'))} ${p271Num(x.to_book)}</b>` : `${esc(t('tf_book'))} ${p271Num(x.to_book)}`;
+      return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+        <div class="hint" style="margin:0;">${esc(x.code)} · <b>${esc(x.from)} → ${esc(x.to)}</b>${x.stale ? ` · <b style="color:#B9770E;">${esc(t('tf_count'))}</b>` : ''}</div>
+        <div class="hint" style="margin:0;">${esc(t('tf_from'))} ${esc(x.from)}: ${esc(t('tf_book'))} ${p271Num(x.from_book)} · ${sold}${moved}</div>
+        <div class="hint" style="margin:0;">${esc(t('tf_to'))} ${esc(x.to)}: ${esc(t('tf_sells'))} ${p271Num(x.to_per_day, 1)} · ${tb}</div>`, true)}${p271Td('<b>' + p271Num(x.qty) + '</b>')}${p271Td(x.value == null ? esc(t('tf_nocost')) : p271Num(x.value, 2))}</tr>`;
+    }).join('');
+    box.appendChild(el(p271Tbl(head, trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('transfer_suggest', {p_branch: br || null, p_days: 14, p_kind: kind}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_xfer'), body);
   load();
 }
 function notifIcon(id){
