@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.383';
+const APP_BUILD = '2026-12-09.384';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -12629,6 +12629,19 @@ function receiveView(){
     const cod = el(`<label class="field"><span class="fl">${esc(t('recv_paid_cash'))}</span><input type="number" inputmode="decimal" step="0.01" min="0" value="${esc(draft.paidCash||'')}"></label>`);
     money0(cod.querySelector('input'), 'paidCash');
     if(draft.docKind !== 'online' && !draft.prepaidId) card.appendChild(cod);
+    if(draft.docKind !== 'online' && !draft.prepaidId && BREAD_COD.includes(String(draft.supplierCode || ''))){   // patch 287: bread cash = invoice - the day's returns
+      const hint = el('<div class="hint" style="margin:-4px 0 8px; padding:6px 8px; border:1px solid var(--border,#DAD9D2); border-radius:8px;"></div>');
+      card.appendChild(hint);
+      const paint = async () => {
+        const cur = (S.receipts || []).find(r => r.id === draft.id) || draft;
+        const ex = await breadCashExpect(cur).catch(() => null);
+        if(!hint.isConnected) return;
+        hint.innerHTML = ex ? esc(breadCashLine(ex)) : esc(t('bc_loading'));
+      };
+      paint();
+      cod.querySelector('input').addEventListener('input', paint);
+      const iv = setInterval(() => { if(!hint.isConnected) clearInterval(iv); else paint(); }, 4000);
+    }
     const note = el(`<label class="field"><span class="fl">${esc(t('recv_note'))}</span><input type="text" value="${esc(draft.note||'')}"></label>`);
     note.querySelector('input').onchange = (ev)=>saveField('note', ev.target.value.trim());
     card.appendChild(note);
@@ -12723,6 +12736,10 @@ function receiveView(){
           if(dupo && !confirm(t('recv_dup_other').split('{n}').join(String(cur.docNo).trim()).split('{b}').join(String(dupo.branch || '?')).split('{d}').join(localStamp(dupo.submittedAt || dupo.createdAt)))) return;
           const cashN = Number(String(cur.paidCash == null ? '' : cur.paidCash).replace(/[^0-9.]/g, '')), totN = Number(String(cur.amount == null ? '' : cur.amount).replace(/[^0-9.]/g, ''));   // cash handed to the driver cannot be more than the paper total
           if(cur.docKind !== 'online' && cashN > 0 && totN > 0 && cashN > totN + 0.005){ toast(t('recv_cash_over')); return; } }
+        if(cur.docKind !== 'online' && !cur.prepaidId && BREAD_COD.includes(String(cur.supplierCode || '')) && p287Num(cur.paidCash) > 0 && p287Num(cur.amount) > 0){   // patch 287: bread cash = invoice - the day's returns (asks once, never blocks)
+          const ex = await breadCashExpect(cur).catch(() => null);
+          if(ex && ex.ret > 0.004 && Math.abs(ex.paid - ex.expect) > 1
+            && !confirm(p287Fill(t('bc_confirm'), {a: ex.amount.toFixed(2), r: ex.ret.toFixed(2), e: ex.expect.toFixed(2), p: ex.paid.toFixed(2)}))) return; }
         { const amtN = Number(String(cur.amount || '').replace(/[^0-9.\-]/g, ''));   // patch 209: "1" is not the total on the paper
           if(cur.docKind !== 'online' && amtN > 0 && amtN < 5 && receiptLines(cur).length >= 2 && !confirm(t('recv_total_tiny').split('{v}').join(String(cur.amount).trim()))) return; }
         { const blankAmt = cur.docKind !== 'online' ? receiptLines(cur).filter(l => l && Number(l.qty) > 0 && (l.amount == null || String(l.amount).trim() === '')) : [];   // 20 Nov: a line with no RM amount went in blank (Premio, 13 cases); FOC items are typed as 0
@@ -20240,6 +20257,40 @@ function openGrnList(){
   };
   openSheet(t('d_grn'), body);
   load();
+}
+/* ============ PATCH 287 (9 Dec 2026): bread cash hint on the receiving screen ============
+   Owner 9 Dec: Italian Baker (4000-T005), Sunshine (4000-S036), Gardenia (4000-G003) are paid cash at the door = the day's goods
+   received MINUS the day's goods returned, so it ties with the CSPU cash pay-out; each return offsets the SAME day's invoice.
+   The screen shows the day's returns at this store (server public.return_of_day, read-only, est. = qty x last price) and
+   "cash to pay = invoice - returns". On send, a typed cash that is more than RM 1.00 off asks once; it never blocks.
+   Returns already taken off by another receipt of the same day (invoice - cash) are not taken off twice. Server: patch287_return_of_day.sql */
+const BREAD_COD = ['4000-T005', '4000-S036', '4000-G003'];
+const P287_I18N = {
+  zh:{bc_loading:'面包现金：正在查今天的退货…', bc_noamt:'面包现金 = 发票总额 − 当天退货。先填发票总额。', bc_none:'今天这家店没有这家供应商的退货记录。现金 = 发票 RM {a}。如果今天有退货，先登记退货，现金 = 发票 − 退货。', bc_ret:'今天退货约 RM {r}（{n}）。应付现金约 RM {a} − {r} = RM {e}。', bc_typed:' ⚠ 你填的是 RM {p}。', bc_confirm:'面包现金：发票 RM {a}，今天退货约 RM {r}，应付现金约 RM {e}，你填了 RM {p}。\n收银台付现要和 CSPU 对得上。还是要送出吗？'},
+  en:{bc_loading:'Bread cash: checking today\'s returns…', bc_noamt:'Bread cash = invoice total − the day\'s returns. Type the invoice total first.', bc_none:'No return of this supplier at this store today. Cash = invoice RM {a}. If goods go back today, key the return first: cash = invoice − return.', bc_ret:'Returns today about RM {r} ({n}). Cash to pay about RM {a} − {r} = RM {e}.', bc_typed:' ⚠ You typed RM {p}.', bc_confirm:'Bread cash: invoice RM {a}, returns today about RM {r}, cash to pay about RM {e}, you typed RM {p}.\nThe till pay-out must tie to CSPU. Send anyway?'},
+  ms:{bc_loading:'Tunai roti: semak pulangan hari ini…', bc_noamt:'Tunai roti = jumlah invois − pulangan hari itu. Isi jumlah invois dahulu.', bc_none:'Tiada pulangan pembekal ini di kedai ini hari ini. Tunai = invois RM {a}. Jika ada barang dipulangkan hari ini, daftar pulangan dahulu: tunai = invois − pulangan.', bc_ret:'Pulangan hari ini kira-kira RM {r} ({n}). Tunai dibayar kira-kira RM {a} − {r} = RM {e}.', bc_typed:' ⚠ Anda isi RM {p}.', bc_confirm:'Tunai roti: invois RM {a}, pulangan hari ini kira-kira RM {r}, tunai patut kira-kira RM {e}, anda isi RM {p}.\nBayaran tunai mesti sama dengan CSPU. Hantar juga?'}
+};
+Object.keys(P287_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P287_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P287_I18N[l][k]; }); });
+const p287Fill = (s, o) => Object.keys(o).reduce((x, k) => x.split('{' + k + '}').join(o[k]), s);
+const p287Num = v => { const n = Number(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : 0; };
+async function breadCashExpect(cur){
+  const date = String(cur.docDate || '').slice(0, 10) || klToday(), br = String(cur.branch || '').toUpperCase(), sc = String(cur.supplierCode || '');
+  const key = br + '|' + sc + '|' + date, hit = (S.p287 = S.p287 || {})[key];
+  let ret;
+  if(hit && Date.now() - hit.at < 30000) ret = hit.r;
+  else { ret = await rpc('return_of_day', {p_branch: br, p_supplier: sc, p_date: date}); S.p287[key] = {at: Date.now(), r: ret}; }
+  const amount = p287Num(cur.amount), paid = p287Num(cur.paidCash), total = Number(ret && ret.total) || 0;
+  const done = (S.receipts || []).filter(r => r.id !== cur.id && r.status !== 'draft' && String(r.branch || '').toUpperCase() === br && String(r.supplierCode || '') === sc
+    && (String(r.docDate || '').slice(0, 10) || String(r.submittedAt || r.createdAt || '').slice(0, 10)) === date)
+    .reduce((s, r) => s + Math.max(0, p287Num(r.amount) - p287Num(r.paidCash)), 0);   // already taken off by another receipt today
+  const left = Math.max(0, total - done);
+  return {amount, paid, ret: left, expect: Math.round((amount - left) * 100) / 100, notes: ((ret && ret.rets) || []).map(x => x.note || x.ref).filter(Boolean).join(', ')};
+}
+function breadCashLine(ex){
+  const f = n => Number(n).toFixed(2);
+  if(!(ex.amount > 0)) return t('bc_noamt');
+  if(!(ex.ret > 0.004)) return p287Fill(t('bc_none'), {a: f(ex.amount)});
+  return p287Fill(t('bc_ret'), {a: f(ex.amount), r: f(ex.ret), e: f(ex.expect), n: ex.notes || '?'}) + (ex.paid > 0 && Math.abs(ex.paid - ex.expect) > 1 ? p287Fill(t('bc_typed'), {p: f(ex.paid)}) : '');
 }
 function notifIcon(id){
   const p=String(id).split(':')[0];
