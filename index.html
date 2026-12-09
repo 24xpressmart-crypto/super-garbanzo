@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-08.380';
+const APP_BUILD = '2026-12-09.381';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19189,6 +19189,8 @@ function appsDataGroups(){
   if(adm || isManager()) stock.push(T('d_fill', 'truck', 'c-green', () => openFillRate()));
   stock.push(T('d_lookup', 'grid', 'c-blue', () => openStockLookup()));   // patch 273: everyone
   stock.push(T('d_watch', 'bell', 'c-amber', () => openWatchItems(), {count: p278Get().length}));   // patch 278: everyone, list kept on this phone
+  if(adm) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(null)));   // patch 284: same access as ABC
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(mb)));
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -20021,6 +20023,79 @@ function openCategorySales(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_cat') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* ---------- patch 284 (8 Dec 2026): Data page round 14 (owner "do the next round"): 断货提醒 Stopped selling.
+   Items a store sells most days that have had no sale there for 3+ (or 7+) of its trading days - usually an empty shelf.
+   Shows the normal sales a day, the sales missed so far (an estimate), whether other stores still sell it,
+   the book qty and the supplier with its last delivery date. Same access as ABC: HQ all stores or one; manager own store.
+   Server: patch284_stopped_selling.sql (read-only stopped_selling). Nothing here writes data. */
+const P284_I18N = {
+  zh:{d_stop:'断货提醒', sx_hint:'平时天天卖、最近几天一件都没卖的货。多半是架上空了：先看架子和仓库，没有就叫货。', sx_gap:'天没卖', sx_n:'种货', sx_missed:'少卖了（估计）', sx_perday:'平时每天', sx_others:'别的店还在卖', sx_allstop:'全部分店都停了：先问供应商', sx_last:'最后卖出', sx_book:'账上库存', sx_check:'账上还有：看架子和仓库', sx_order:'账上没有：叫货', sx_sup:'供应商', sx_lastpi:'最后进货', sx_none:'没有这样的货。很好！', sx_note:'估计：客人可能买了别的牌子，所以真正少卖的可能比这个少。', sx_days:'天', sx_blind:'盲盘店，不显示账上数', sx_to:'POS 资料到', sx_top:'只列出少卖最多的'},
+  en:{d_stop:'Stopped selling', sx_hint:'Items that sell most days but sold nothing in the last few days. Usually the shelf is empty: check the shelf and back room first, then order.', sx_gap:'days no sale', sx_n:'items', sx_missed:'Sales missed (estimate)', sx_perday:'normally a day', sx_others:'other stores still sell it', sx_allstop:'all stores stopped: ask the supplier first', sx_last:'last sold', sx_book:'book qty', sx_check:'book has stock: check shelf and back room', sx_order:'book has none: order', sx_sup:'supplier', sx_lastpi:'last delivery', sx_none:'No such items. Good!', sx_note:'Estimate: customers may have bought another brand, so the real loss can be smaller.', sx_days:'days', sx_blind:'blind-count store, book qty hidden', sx_to:'POS data to', sx_top:'Showing the biggest'},
+  ms:{d_stop:'Berhenti dijual', sx_hint:'Barang yang biasa dijual hampir setiap hari tetapi tiada jualan beberapa hari ini. Biasanya rak kosong: semak rak dan stor dahulu, kemudian pesan.', sx_gap:'hari tiada jualan', sx_n:'barang', sx_missed:'Jualan terlepas (anggaran)', sx_perday:'biasa sehari', sx_others:'kedai lain masih jual', sx_allstop:'semua kedai berhenti: tanya pembekal dahulu', sx_last:'jualan terakhir', sx_book:'stok buku', sx_check:'buku ada stok: semak rak dan stor', sx_order:'buku tiada stok: pesan', sx_sup:'pembekal', sx_lastpi:'penghantaran terakhir', sx_none:'Tiada barang begini. Bagus!', sx_note:'Anggaran: pelanggan mungkin beli jenama lain, jadi kerugian sebenar boleh lebih kecil.', sx_days:'hari', sx_blind:'kedai kiraan buta, stok buku disorok', sx_to:'Data POS hingga', sx_top:'Hanya yang terbesar'},
+};
+Object.keys(P284_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P284_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P284_I18N[l][k]; }); });
+function openStoppedSelling(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), gap = 3, dd = null;
+  if(adm){   // HQ: all stores together, or one store (same picker as ABC)
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`);
+    dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    const stores = p271Stores(); fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      fillDd([...new Set(stores.concat(more))].sort());
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sx_hint'))}</p>`));
+  p271Chips(body, [[3, '3+ ' + t('sx_days')], [7, '7+ ' + t('sx_days')]], gap, k => { gap = k; load(); });
+  body.appendChild(box);
+  const paint = r => {
+    box.innerHTML = '';
+    const c = r.totals || {}, it = Array.isArray(r.items) ? r.items : [];
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(t('sx_to'))} ${esc(dayRepDate(r.to))}</p>`));
+    if(!it.length){ box.appendChild(p271Empty(t('sx_none'))); return; }
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${p271Num(c.n)}</b> ${esc(t('sx_n'))} · ${esc(t('sx_missed'))}: <b>RM ${p271Num(c.lost_rm, 2)}</b></div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('sx_perday'))}: RM ${p271Num(c.rm_day, 2)} · ${p271Num(c.others_sell)} ${esc(t('sx_others'))}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('sx_note'))}</div></div>`));
+    const bs = Array.isArray(r.by_store) ? r.by_store : [];
+    if(adm && !r.branch && bs.length){   // tap a store to see only that store
+      const row = el('<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px;"></div>');
+      bs.forEach(s => {
+        const b = el(`<button class="btn small">${esc(s.o)} · ${p271Num(s.n)} · RM ${p271Num(s.lost_rm)}</button>`);
+        b.onclick = () => { br = s.o; if(dd) dd.value = br; load(); };
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    }
+    if(Number(c.n) > it.length) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('sx_top'))} ${p271Num(it.length)} / ${p271Num(c.n)}</p>`));
+    const head = p271Th('', true) + p271Th(esc(t('sx_days'))) + p271Th(esc(t('sx_perday'))) + p271Th(esc(t('sx_missed')));
+    const trs = it.map(x => {
+      const book = x.blind ? esc(t('sx_blind')) : (x.book == null ? '' : `${esc(t('sx_book'))} ${p271Num(x.book)} → ${esc(Number(x.book) > 0 ? t('sx_check') : t('sx_order'))}`);
+      const oth = Number(x.others) > 0 ? `${p271Num(x.others)} ${esc(t('sx_others'))}` : `<b style="color:#C0392B;">${esc(t('sx_allstop'))}</b>`;
+      const sup = x.supplier ? `${esc(t('sx_sup'))} ${esc(x.supplier)}${x.last_pi ? ` · ${esc(t('sx_lastpi'))} ${esc(dayRepDate(x.last_pi))}` : ''}` : '';
+      return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+        <div class="hint" style="margin:0;">${r.branch ? '' : esc(x.o) + ' · '}${esc(x.code)} · ${esc(t('sx_last'))} ${esc(dayRepDate(x.last_day))} · ${p271Num(x.qty_day, 1)} ${esc(t('ni_units'))}/${esc(t('sx_days'))}</div>
+        <div class="hint" style="margin:0;">${oth}</div>
+        ${book ? `<div class="hint" style="margin:0;">${book}</div>` : ''}
+        ${sup ? `<div class="hint" style="margin:0;">${sup}</div>` : ''}`, true)}${p271Td(p271Num(x.gap))}${p271Td(p271Num(x.rm_day, 2))}${p271Td('<b>' + p271Num(x.lost_rm, 2) + '</b>')}</tr>`;
+    }).join('');
+    box.appendChild(el(p271Tbl(head, trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('stopped_selling', {p_branch: br || null, p_gap: gap}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_stop') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 function notifIcon(id){
