@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.385';
+const APP_BUILD = '2026-12-09.386';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19211,6 +19211,7 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(mb)));
   if(adm) stock.push(T('d_xfer', 'swap', 'c-teal', () => openTransferSuggest()));   // patch 285: HQ only (cost is private)
   if(adm) stock.push(T('d_neg', 'alert', 'c-orange', () => openNegativeStock()));   // patch 288: HQ only (cost is private)
+  if(adm) stock.push(T('d_cover', 'clock', 'c-blue', () => openStockCover()));   // patch 289: HQ only (cost is private)
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -20255,6 +20256,91 @@ function openNegativeStock(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_neg'), body);
+  load();
+}
+/* ---------- patch 289 (9 Dec 2026): Data page round 17 (owner "do the next round"): 库存周转 Stock cover.
+   How many days of selling each store's book stock lasts (book at cost / 28-day cost of sales per day).
+   Tap a store -> item groups; tap a group -> its biggest items. Shows stock with no sale in 28 days and
+   stock above 90 days of sales. HQ only (cost is private). Server: patch289_stock_cover.sql (read-only). */
+const P289_I18N = {
+  zh:{d_cover:'库存周转', cv_hint:'账上的货（按成本）够卖几天 = 库存 ÷ 最近 28 天每天卖掉的成本。天数越大，压的钱越多。「28 天没卖」可能是死货，也可能是账错了。', cv_days:'天', cv_stock:'库存', cv_perday:'每天卖', cv_nosale:'28 天没卖', cv_over90:'超过 90 天的部分', cv_neg:'负数账（另算）', cv_other:'仓库、HQ、贩卖机等其他地方', cv_total:'全部门店', cv_fnb:'F&B 账：没有成本，只有销售', cv_sales:'28 天销售', cv_nocost:'项没有成本', cv_back:'← 返回', cv_items:'项', cv_sold:'28 天卖了', cv_moved:'账上最后变动', cv_none:'没有资料。', cv_asof:'库存日期', cv_top:'只列出最大的 60 项', cv_tap:'点一间店看品类，点品类看货。'},
+  en:{d_cover:'Stock cover', cv_hint:'How many days the book stock (at cost) lasts = stock ÷ cost of what was sold per day in the last 28 days. More days = more money tied up. "No sale in 28 days" may be dead stock, or a wrong book.', cv_days:'days', cv_stock:'stock', cv_perday:'sold per day', cv_nosale:'no sale in 28 days', cv_over90:'above 90 days', cv_neg:'below-zero book (apart)', cv_other:'warehouse, HQ, vending and other places', cv_total:'All stores', cv_fnb:'F&B book: no cost, sales only', cv_sales:'28-day sales', cv_nocost:'items with no cost', cv_back:'← Back', cv_items:'items', cv_sold:'sold in 28 days', cv_moved:'book last moved', cv_none:'No data.', cv_asof:'stock as of', cv_top:'Showing the biggest 60', cv_tap:'Tap a store for its groups, a group for its items.'},
+  ms:{d_cover:'Liputan stok', cv_hint:'Berapa hari stok buku (pada kos) cukup = stok ÷ kos jualan sehari dalam 28 hari lepas. Lebih banyak hari = lebih banyak wang terikat. "Tiada jualan 28 hari" mungkin stok mati, atau buku salah.', cv_days:'hari', cv_stock:'stok', cv_perday:'dijual sehari', cv_nosale:'tiada jualan 28 hari', cv_over90:'melebihi 90 hari', cv_neg:'buku negatif (berasingan)', cv_other:'gudang, HQ, mesin layan diri dan tempat lain', cv_total:'Semua kedai', cv_fnb:'buku F&B: tiada kos, jualan sahaja', cv_sales:'jualan 28 hari', cv_nocost:'barang tiada kos', cv_back:'← Kembali', cv_items:'barang', cv_sold:'dijual 28 hari', cv_moved:'buku terakhir bergerak', cv_none:'Tiada data.', cv_asof:'stok pada', cv_top:'Hanya 60 terbesar', cv_tap:'Tekan kedai untuk kumpulan, kumpulan untuk barang.'},
+};
+Object.keys(P289_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P289_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P289_I18N[l][k]; }); });
+function p289Days(d){
+  if(d == null) return '';
+  const c = d > 180 ? '#C0392B' : d > 90 ? '#B9770E' : '#1E8449';
+  return `<b style="color:${c};">${p271Num(d)}</b> ${esc(t('cv_days'))}`;
+}
+function openStockCover(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', grp = '', grpName = '';
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('cv_hint'))}</p>`));
+  body.appendChild(box);
+  const back = to => { const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('cv_back'))}</button>`); b.onclick = to; box.appendChild(b); };
+  const head = (r, title) => box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(title)} · ${esc(t('cv_asof'))} ${esc(dayRepDate(r.asof))}</p>`));
+  const card = (c, other) => box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div>${esc(t('cv_stock'))} RM <b>${p271Num(c.stock_rm, 2)}</b> · ${p289Days(c.days)}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('cv_perday'))} RM ${p271Num(c.cost_day, 2)} · ${esc(t('cv_sales'))} RM ${p271Num(c.sales, 2)}</div>
+      <div class="hint" style="margin:2px 0 0; color:#C0392B;">${esc(t('cv_nosale'))}: RM ${p271Num(c.nosale_rm, 2)} · ${esc(t('cv_over90'))}: RM ${p271Num(c.over90_rm, 2)}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('cv_neg'))}: RM ${p271Num(c.neg_rm, 2)} · ${p271Num(c.nocost)} ${esc(t('cv_nocost'))}</div>
+      ${other != null ? `<div class="hint" style="margin:2px 0 0;">${esc(t('cv_other'))}: RM ${p271Num(other, 2)}</div>` : ''}</div>`));
+  const paintAll = r => {
+    head(r, t('cv_total'));
+    card(r.totals || {}, r.elsewhere_rm);
+    const bs = Array.isArray(r.by_store) ? r.by_store : [];
+    if(!bs.length){ box.appendChild(p271Empty(t('cv_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('cv_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(t('cv_stock'))) + p271Th(esc(t('cv_days'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    bs.forEach(s => {
+      const fnb = s.book_of === 'FNB';
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2);${fnb ? '' : ' cursor:pointer;'}">${p271Td(`<b>${esc(s.o)}</b>${fnb ? ' · F&amp;B' : ''}
+        <div class="hint" style="margin:0;">${fnb ? esc(t('cv_fnb')) + ` · ${esc(t('cv_sales'))} RM ${p271Num(s.sales)}` : `${esc(t('cv_nosale'))} RM ${p271Num(s.nosale_rm)} · ${esc(t('cv_over90'))} RM ${p271Num(s.over90_rm)}`}</div>`, true)}${p271Td(s.stock_rm == null ? '' : p271Num(s.stock_rm))}${p271Td(p289Days(s.days))}</tr></table>`).querySelector('tr');
+      if(!fnb && s.stock_rm != null) tr.onclick = () => { br = s.o; grp = ''; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintStore = r => {
+    back(() => { br = ''; grp = ''; load(); });
+    head(r, r.branch);
+    card(r.totals || {}, null);
+    const gs = Array.isArray(r.by_group) ? r.by_group : [];
+    if(!gs.length){ box.appendChild(p271Empty(t('cv_none'))); return; }
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(t('cv_stock'))) + p271Th(esc(t('cv_days'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    gs.forEach(g => {
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(g.name || g.g)}</b>
+        <div class="hint" style="margin:0;">${p271Num(g.items)} ${esc(t('cv_items'))} · ${esc(t('cv_nosale'))} RM ${p271Num(g.nosale_rm)} · ${esc(t('cv_sales'))} RM ${p271Num(g.sales)}</div>`, true)}${p271Td(g.stock_rm == null ? '' : p271Num(g.stock_rm))}${p271Td(p289Days(g.days))}</tr></table>`).querySelector('tr');
+      if(g.stock_rm != null) tr.onclick = () => { grp = g.g; grpName = g.name || g.g; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintGroup = r => {
+    back(() => { grp = ''; load(); });
+    head(r, `${r.branch} · ${grpName}`);
+    const it = Array.isArray(r.items) ? r.items : [];
+    if(!it.length){ box.appendChild(p271Empty(t('cv_none'))); return; }
+    if(it.length >= 60) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('cv_top'))}</p>`));
+    const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+      <div class="hint" style="margin:0;">${esc(x.code)} · ${esc(t('cv_stock'))} ${p271Num(x.qty)} · ${esc(t('cv_sold'))} ${p271Num(x.sold_28)}</div>
+      ${x.last_move ? `<div class="hint" style="margin:0;">${esc(t('cv_moved'))} ${esc(dayRepDate(x.last_move))}</div>` : ''}`, true)}${p271Td(x.rm == null ? '' : p271Num(x.rm, 2))}${p271Td(x.days == null ? `<b style="color:#C0392B;">${esc(t('cv_nosale'))}</b>` : p289Days(x.days))}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('cv_days'))), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('stock_cover', {p_branch: br || null, p_group: grp || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!br) paintAll(r); else if(!grp) paintStore(r); else paintGroup(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_cover'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
