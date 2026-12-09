@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.384';
+const APP_BUILD = '2026-12-09.385';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19210,6 +19210,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(null)));   // patch 284: same access as ABC
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(mb)));
   if(adm) stock.push(T('d_xfer', 'swap', 'c-teal', () => openTransferSuggest()));   // patch 285: HQ only (cost is private)
+  if(adm) stock.push(T('d_neg', 'alert', 'c-orange', () => openNegativeStock()));   // patch 288: HQ only (cost is private)
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -20185,6 +20186,75 @@ function openTransferSuggest(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_xfer'), body);
+  load();
+}
+/* ---------- patch 288 (9 Dec 2026): Data page round 16 (owner "do the next round"): 负库存 Book below zero.
+   Lines where a trading store's book stock is below zero, split by the company-wide total of the same item in that book:
+   'missing' = the whole company is short (delivery or invoice not keyed, wrong code or unit) - affects stock value;
+   'place' = the goods are on the books somewhere else (transfer not keyed) - no effect on stock value.
+   HQ only (cost is private). BR24 is the F&B book (no cost loaded). Server: patch288_negative_stock.sql (read-only). */
+const P288_I18N = {
+  zh:{d_neg:'负库存', nz_hint:'账上是负数的货。分两种：「公司少了」= 全公司加起来也是负数，进货单没打、打错编号或单位，库存值会错；「放错店」= 别的地方账上有货，多半是调拨单没打，库存值不受影响。', nz_missing:'公司少了', nz_place:'放错店', nz_all:'全部', nz_lines:'行', nz_value:'成本', nz_short:'全公司少了', nz_nopi:'400 天没有进货单', nz_fnb:'F&B 账（没有成本）', nz_book:'账上', nz_total:'全公司', nz_why_missing:'全公司也是负数：查进货单、编号、单位', nz_why_place:'别的地方有货：查调拨单', nz_sold:'28 天卖了', nz_lastpi:'最后进货', nz_moved:'账上最后变动', nz_none:'没有负库存。', nz_top:'只列出成本最大的', nz_asof:'库存日期', nz_fnbtag:'F&B 账'},
+  en:{d_neg:'Book below zero', nz_hint:'Items whose book stock is below zero. Two kinds: "Missing" = the whole company is below zero too: a delivery or invoice not keyed, or a wrong code or unit; stock value is wrong. "Wrong store" = another place has it on the book: usually a transfer not keyed; stock value is not affected.', nz_missing:'Missing', nz_place:'Wrong store', nz_all:'All', nz_lines:'lines', nz_value:'at cost', nz_short:'company-wide short', nz_nopi:'no purchase invoice in 400 days', nz_fnb:'F&B book (no cost)', nz_book:'book', nz_total:'company', nz_why_missing:'company below zero too: check invoices, codes, units', nz_why_place:'another place has it: check transfers', nz_sold:'sold in 28 days', nz_lastpi:'last delivery', nz_moved:'book last moved', nz_none:'No stock below zero.', nz_top:'Showing the biggest', nz_asof:'stock as of', nz_fnbtag:'F&B book'},
+  ms:{d_neg:'Stok buku negatif', nz_hint:'Barang dengan stok buku di bawah sifar. Dua jenis: "Hilang" = seluruh syarikat juga negatif: penghantaran atau invois tidak dimasukkan, atau kod atau unit salah; nilai stok salah. "Salah kedai" = tempat lain ada dalam buku: biasanya pindahan tidak dimasukkan; nilai stok tidak terjejas.', nz_missing:'Hilang', nz_place:'Salah kedai', nz_all:'Semua', nz_lines:'baris', nz_value:'pada kos', nz_short:'kurang seluruh syarikat', nz_nopi:'tiada invois belian 400 hari', nz_fnb:'buku F&B (tiada kos)', nz_book:'buku', nz_total:'syarikat', nz_why_missing:'syarikat juga negatif: semak invois, kod, unit', nz_why_place:'tempat lain ada: semak pindahan', nz_sold:'dijual 28 hari', nz_lastpi:'penghantaran terakhir', nz_moved:'buku terakhir bergerak', nz_none:'Tiada stok negatif.', nz_top:'Hanya yang terbesar', nz_asof:'stok pada', nz_fnbtag:'buku F&B'},
+};
+Object.keys(P288_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P288_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P288_I18N[l][k]; }); });
+function openNegativeStock(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', kind = 'missing';
+  const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`);
+  const dd = sel.querySelector('select');
+  const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+  fillDd(p271Stores());
+  dd.onchange = e => { br = e.target.value; load(); };
+  body.appendChild(sel);
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('nz_hint'))}</p>`));
+  p271Chips(body, [['missing', t('nz_missing')], ['place', t('nz_place')], ['all', t('nz_all')]], kind, k => { kind = k; load(); });
+  body.appendChild(box);
+  const paint = r => {
+    box.innerHTML = '';
+    const c = r.totals || {}, it = Array.isArray(r.items) ? r.items : [];
+    if(Array.isArray(r.stores) && r.stores.length) fillDd(r.stores);   // stores trading on the last POS day
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(t('nz_asof'))} ${esc(dayRepDate(r.asof))}</p>`));
+    if(Number(c.lines)) box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${p271Num(c.lines)}</b> ${esc(t('nz_lines'))} · RM <b>${p271Num(c.rm, 2)}</b> ${esc(t('nz_value'))}</div>
+      <div class="hint" style="margin:2px 0 0; color:#C0392B;">${esc(t('nz_missing'))}: ${p271Num(c.missing)} ${esc(t('nz_lines'))} · RM ${p271Num(c.missing_rm, 2)} · ${esc(t('nz_short'))} RM ${p271Num(c.short_rm, 2)}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('nz_place'))}: ${p271Num(c.place)} ${esc(t('nz_lines'))} · RM ${p271Num(c.place_rm, 2)}</div>
+      <div class="hint" style="margin:2px 0 0;">${p271Num(c.nopi)} · ${esc(t('nz_nopi'))}${Number(c.fnb) ? ` · ${p271Num(c.fnb)} · ${esc(t('nz_fnb'))}` : ''}</div></div>`));
+    if(!it.length){ box.appendChild(p271Empty(t('nz_none'))); return; }
+    const bs = Array.isArray(r.by_store) ? r.by_store : [];
+    if(!r.branch && bs.length){   // tap a store to see only that store
+      const row = el('<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px;"></div>');
+      bs.forEach(s => {
+        const b = el(`<button class="btn small">${esc(s.o)} · ${p271Num(s.lines)} · RM ${p271Num(s.rm)}</button>`);
+        b.onclick = () => { br = s.o; dd.value = br; load(); };
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    }
+    const shown = kind === 'missing' ? Number(c.missing) : kind === 'place' ? Number(c.place) : Number(c.lines);
+    if(shown > it.length) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('nz_top'))} ${p271Num(it.length)} / ${p271Num(shown)}</p>`));
+    const head = p271Th('', true) + p271Th(esc(t('nz_book'))) + p271Th('RM');
+    const trs = it.map(x => {
+      const why = x.kind === 'missing' ? `<b style="color:#C0392B;">${esc(t('nz_why_missing'))}</b>` : esc(t('nz_why_place'));
+      const pi = x.book_of === 'FNB' ? '' : (x.last_pi ? `${esc(t('nz_lastpi'))} ${esc(dayRepDate(x.last_pi))}` : `<b>${esc(t('nz_nopi'))}</b>`);
+      const mv = x.last_move ? `${esc(t('nz_moved'))} ${esc(dayRepDate(x.last_move))}` : '';
+      return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+        <div class="hint" style="margin:0;">${r.branch ? '' : esc(x.o) + ' · '}${esc(x.code)}${x.book_of === 'FNB' ? ' · ' + esc(t('nz_fnbtag')) : ''} · ${esc(t('nz_total'))} ${p271Num(x.total)}</div>
+        <div class="hint" style="margin:0;">${why}${x.short_rm != null && x.kind === 'missing' ? ` · ${esc(t('nz_short'))} RM ${p271Num(x.short_rm, 2)}` : ''}</div>
+        <div class="hint" style="margin:0;">${esc(t('nz_sold'))} ${p271Num(x.sold_28)}${pi ? ' · ' + pi : ''}${mv ? ' · ' + mv : ''}</div>`, true)}${p271Td('<b style="color:#C0392B;">' + p271Num(x.qty) + '</b>')}${p271Td(x.rm == null ? '' : p271Num(x.rm, 2))}</tr>`;
+    }).join('');
+    box.appendChild(el(p271Tbl(head, trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('negative_stock', {p_branch: br || null, p_kind: kind}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_neg'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
