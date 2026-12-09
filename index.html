@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.386';
+const APP_BUILD = '2026-12-09.387';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19212,6 +19212,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_xfer', 'swap', 'c-teal', () => openTransferSuggest()));   // patch 285: HQ only (cost is private)
   if(adm) stock.push(T('d_neg', 'alert', 'c-orange', () => openNegativeStock()));   // patch 288: HQ only (cost is private)
   if(adm) stock.push(T('d_cover', 'clock', 'c-blue', () => openStockCover()));   // patch 289: HQ only (cost is private)
+  if(adm) stock.push(T('d_supp', 'truck', 'c-purple', () => openSupplierScore()));   // patch 290: HQ only (cost is private)
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
@@ -20341,6 +20342,80 @@ function openStockCover(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_cover'), body);
+  load();
+}
+
+/* patch 290 (9 Dec 2026): 供应商业绩 Supplier scorecard (Stock tile d_supp, HQ only - cost is private).
+   Per supplier (= supplier of the item's latest PI): 28-day sales, profit, book stock at cost in the stores,
+   days it lasts, and stock with no sale in 28 days. Tap a supplier -> its items. Server: patch290_supplier_score.sql. */
+const P290_I18N = {
+  zh:{d_supp:'供应商业绩', sp_hint:'每个供应商的货：最近 28 天卖了多少、赚多少（毛利）、门店账上压了多少钱（按成本）、够卖几天。供应商 = 这件货最近一张进货单的供应商。', sp_sales:'28 天销售', sp_gp:'毛利', sp_stock:'库存', sp_nosale:'28 天没卖', sp_days:'天', sp_sort:'排序', sp_by_sales:'卖得最多', sp_by_stock:'压货最多', sp_by_nosale:'没卖最多', sp_nopi:'400 天内没有进货单', sp_lastpi:'最后进货单', sp_items:'项', sp_sold:'28 天卖了', sp_moved:'账上最后变动', sp_back:'← 返回', sp_none:'没有资料。', sp_all:'全部供应商', sp_tap:'点一个供应商看它的货。', sp_top:'只列出最大的 80 项', sp_nocost:'项没有成本'},
+  en:{d_supp:'Supplier scorecard', sp_hint:"Each supplier's goods: what sold in the last 28 days, the profit (GP), the book stock tied up in the stores (at cost) and how many days it lasts. Supplier = the supplier on the item's latest purchase invoice.", sp_sales:'28-day sales', sp_gp:'GP', sp_stock:'stock', sp_nosale:'no sale in 28 days', sp_days:'days', sp_sort:'Sort', sp_by_sales:'most sales', sp_by_stock:'most stock', sp_by_nosale:'most unsold', sp_nopi:'no purchase invoice in 400 days', sp_lastpi:'last PI', sp_items:'items', sp_sold:'sold in 28 days', sp_moved:'book last moved', sp_back:'← Back', sp_none:'No data.', sp_all:'All suppliers', sp_tap:'Tap a supplier for its items.', sp_top:'Showing the biggest 80', sp_nocost:'items with no cost'},
+  ms:{d_supp:'Prestasi pembekal', sp_hint:'Barang setiap pembekal: jualan 28 hari lepas, untung (GP), stok buku di kedai (pada kos) dan berapa hari cukup. Pembekal = pembekal pada invois belian terakhir barang itu.', sp_sales:'jualan 28 hari', sp_gp:'GP', sp_stock:'stok', sp_nosale:'tiada jualan 28 hari', sp_days:'hari', sp_sort:'Susun', sp_by_sales:'jualan tertinggi', sp_by_stock:'stok tertinggi', sp_by_nosale:'tidak terjual tertinggi', sp_nopi:'tiada invois belian 400 hari', sp_lastpi:'PI terakhir', sp_items:'barang', sp_sold:'dijual 28 hari', sp_moved:'buku terakhir bergerak', sp_back:'← Kembali', sp_none:'Tiada data.', sp_all:'Semua pembekal', sp_tap:'Tekan pembekal untuk barangnya.', sp_top:'Hanya 80 terbesar', sp_nocost:'barang tiada kos'},
+};
+Object.keys(P290_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P290_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P290_I18N[l][k]; }); });
+function p290Days(d){
+  if(d == null) return '';
+  const c = d > 180 ? '#C0392B' : d > 90 ? '#B9770E' : '#1E8449';
+  return `<b style="color:${c};">${p271Num(d)}</b> ${esc(t('sp_days'))}`;
+}
+function openSupplierScore(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let sup = '', supName = '', sort = 'sales', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sp_hint'))}</p>`));
+  const ch = p271Chips(body, [['sales', t('sp_by_sales')], ['stock', t('sp_by_stock')], ['nosale', t('sp_by_nosale')]], sort, k => { sort = k; if(!sup && last) { box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const gpTxt = (gp, pct) => gp == null ? '' : `${esc(t('sp_gp'))} RM ${p271Num(gp)}${pct == null ? '' : ` (${p271Num(pct, 1)}%)`}`;
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const c = r.totals || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sp_all'))} · ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div>${esc(t('sp_sales'))} RM <b>${p271Num(c.sales, 2)}</b> · ${gpTxt(c.gp, null)}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('sp_stock'))} RM ${p271Num(c.stock_rm, 2)} · ${p290Days(c.days)}</div>
+      <div class="hint" style="margin:2px 0 0; color:#C0392B;">${esc(t('sp_nosale'))}: RM ${p271Num(c.nosale_rm, 2)}</div></div>`));
+    const key = {sales: 'sales', stock: 'stock_rm', nosale: 'nosale_rm'}[sort];
+    const ls = (Array.isArray(r.suppliers) ? r.suppliers : []).slice().sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0));
+    if(!ls.length){ box.appendChild(p271Empty(t('sp_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('sp_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(sort === 'sales' ? t('sp_sales') : sort === 'stock' ? t('sp_stock') : t('sp_nosale'))) + p271Th(esc(t('sp_days'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    ls.forEach(x => {
+      const none = x.code === 'none';
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(none ? t('sp_nopi') : (x.name || x.code))}</b>
+        <div class="hint" style="margin:0;">${esc(t('sp_sales'))} RM ${p271Num(x.sales)}${Number(x.sales) ? ' · ' + gpTxt(x.gp, x.gp_pct) : ''}</div>
+        <div class="hint" style="margin:0;">${esc(t('sp_stock'))} RM ${p271Num(x.stock_rm)} · <span style="color:#C0392B;">${esc(t('sp_nosale'))} RM ${p271Num(x.nosale_rm)}</span></div>
+        ${x.last_pi ? `<div class="hint" style="margin:0;">${esc(t('sp_lastpi'))} ${esc(dayRepDate(x.last_pi))} · ${p271Num(x.items)} ${esc(t('sp_items'))}</div>` : ''}`, true)}${p271Td(p271Num(x[key]))}${p271Td(p290Days(x.days))}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { sup = x.code; supName = none ? t('sp_nopi') : (x.name || x.code); load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintSup = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('sp_back'))}</button>`);
+    b.onclick = () => { sup = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;"><b>${esc(supName)}</b> · ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))}</p>`));
+    const it = Array.isArray(r.items) ? r.items : [];
+    if(!it.length){ box.appendChild(p271Empty(t('sp_none'))); return; }
+    if(it.length >= 80) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('sp_top'))}</p>`));
+    const trs = it.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+      <div class="hint" style="margin:0;">${esc(x.code)} · ${esc(t('sp_sold'))} ${p271Num(x.sold)}${Number(x.sales) ? ' · ' + gpTxt(x.gp, x.gp_pct) : ''}</div>
+      <div class="hint" style="margin:0;">${esc(t('sp_stock'))} ${p271Num(x.qty)} = RM ${p271Num(x.stock_rm, 2)}${x.last_move ? ` · ${esc(t('sp_moved'))} ${esc(dayRepDate(x.last_move))}` : ''}</div>`, true)}${p271Td(p271Num(x.sales, 2))}${p271Td(x.days == null ? (Number(x.qty) > 0 ? `<b style="color:#C0392B;">${esc(t('sp_nosale'))}</b>` : '') : p290Days(x.days))}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(esc(t('sp_sales'))) + p271Th(esc(t('sp_days'))), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('supplier_score', {p_supplier: sup || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!sup){ last = r; paintAll(r); } else paintSup(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_supp'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
