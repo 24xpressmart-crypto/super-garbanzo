@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-10.390';
+const APP_BUILD = '2026-12-11.391';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19247,6 +19247,7 @@ function appsDataGroups(){
   if(adm) sales.push(T('d_cat', 'grid', 'c-purple', () => openCategorySales(null)));   // patch 283: same access as ABC
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_cat', 'grid', 'c-purple', () => openCategorySales(mb)));
   if(adm) sales.push(T('d_league', 'users', 'c-amber', () => openStoreLeague()));   // patch 291: HQ only (cost + all stores)
+  if(adm) sales.push(T('d_cact', 'alert', 'c-red', () => openCashierActions()));   // patch 294: HQ only (staff names)
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -20549,6 +20550,85 @@ function openStoreLeague(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_league'), body);
+  load();
+}
+
+/* patch 294 (11 Dec 2026): 收银员操作 Cashier actions (Sales tile d_cact, HQ only - staff names).
+   Risky till actions per POS login, last 28 days (acc.pos_user_day): drawer opened with no sale, refunds, reprints,
+   price changes, cancelled receipts, held bills deleted, voids. Each rate per 100 receipts beside the rate of the OTHER
+   cashiers at the same stores. Cash short/over stays on the till screen (patch 41). Read-only. */
+const P294_I18N = {
+  zh:{d_cact:'收银员操作', ca_hint:'每个收银登入最近 28 天的风险动作，按每 100 单算。旁边是同一间店其他收银员的数，高很多才要看。现金多/少看「钱箱趋势」。', ca_nd:'开钱箱没卖东西', ca_rf:'退货', ca_rp:'重印收据', ca_pc:'改价', ca_cr:'取消单', ca_hd:'删挂单', ca_v:'作废', ca_per:'每 100 单', ca_oth:'同店其他人', ca_by_nd:'开钱箱', ca_by_rf:'退货', ca_by_rp:'重印', ca_tap:'点一个人看每天。', ca_back:'← 返回', ca_none:'没有资料。', ca_co:'全公司', ca_rc:'单', ca_days:'天', ca_high:'比同店高很多', ca_unmapped:'没对上员工'},
+  en:{d_cact:'Cashier actions', ca_hint:'Risky till actions per POS login, last 28 days, per 100 receipts. Beside each is the rate of the OTHER cashiers at the same stores; look only when it is much higher. Cash short/over is in "Till patterns".', ca_nd:'drawer opened, no sale', ca_rf:'refunds', ca_rp:'reprints', ca_pc:'price changes', ca_cr:'cancelled', ca_hd:'held bills deleted', ca_v:'voids', ca_per:'per 100 receipts', ca_oth:'others same store', ca_by_nd:'drawer', ca_by_rf:'refunds', ca_by_rp:'reprints', ca_tap:'Tap a person for their days.', ca_back:'← Back', ca_none:'No data.', ca_co:'Whole company', ca_rc:'receipts', ca_days:'days', ca_high:'much higher than same store', ca_unmapped:'not matched to staff'},
+  ms:{d_cact:'Tindakan juruwang', ca_hint:'Tindakan berisiko setiap log masuk POS, 28 hari lepas, setiap 100 resit. Di sebelah ialah kadar juruwang LAIN di kedai yang sama; lihat hanya jika jauh lebih tinggi. Tunai lebih/kurang di "Corak laci".', ca_nd:'laci dibuka, tiada jualan', ca_rf:'pulangan', ca_rp:'cetak semula', ca_pc:'tukar harga', ca_cr:'dibatalkan', ca_hd:'bil tahan dipadam', ca_v:'batal', ca_per:'setiap 100 resit', ca_oth:'lain kedai sama', ca_by_nd:'laci', ca_by_rf:'pulangan', ca_by_rp:'cetak semula', ca_tap:'Tekan seseorang untuk setiap hari.', ca_back:'← Kembali', ca_none:'Tiada data.', ca_co:'Seluruh syarikat', ca_rc:'resit', ca_days:'hari', ca_high:'jauh lebih tinggi dari kedai sama', ca_unmapped:'tiada padanan staf'}
+};
+Object.keys(P294_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P294_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P294_I18N[l][k]; }); });
+function p294Rate(v, o, n){
+  if(v == null) return '';
+  const hi = o != null && Number(n) >= 20 && Number(v) >= 1.5 * Number(o) && Number(v) - Number(o) >= 2;
+  return `<b style="color:${hi ? '#C0392B' : 'inherit'};">${p271Num(v, 1)}</b>`;
+}
+function openCashierActions(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let who = '', sort = 'nd', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('ca_hint'))}</p>`));
+  const ch = p271Chips(body, [['nd', t('ca_by_nd')], ['rf', t('ca_by_rf')], ['rp', t('ca_by_rp')]], sort, k => { sort = k; if(!who && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const range = r => `${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))}`;
+  const extras = x => [['price_changes', 'ca_pc'], ['cancelled', 'ca_cr'], ['held_deleted', 'ca_hd'], ['voids', 'ca_v']]
+    .filter(([k]) => Number(x[k])).map(([k, l]) => `${esc(t(l))} ${p271Num(x[k])}`).join(' · ');
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const c = r.company || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('ca_co'))} · ${range(r)}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div>${p271Num(c.receipts)} ${esc(t('ca_rc'))} · ${p271Num(c.logins)} POS</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('ca_nd'))} <b>${p271Num(c.nosale)}</b> (${p271Num(c.nd100, 1)} ${esc(t('ca_per'))})</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('ca_rf'))} ${p271Num(c.refunds)} · RM ${p271Num(c.refund_rm, 2)} · ${esc(t('ca_rp'))} ${p271Num(c.reprints)}</div>
+      ${extras(c) ? `<div class="hint" style="margin:2px 0 0;">${extras(c)}</div>` : ''}</div>`));
+    const ls = (Array.isArray(r.users) ? r.users : []).slice();
+    const key = sort + '100';
+    ls.sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0));
+    if(!ls.length){ box.appendChild(p271Empty(t('ca_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('ca_tap'))} <b style="color:#C0392B;">■</b> ${esc(t('ca_high'))}</p>`));
+    const lab = sort === 'nd' ? t('ca_nd') : sort === 'rf' ? t('ca_rf') : t('ca_rp');
+    const cnt = sort === 'nd' ? 'nosale' : sort === 'rf' ? 'refunds' : 'reprints';
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(lab) + '<br>' + esc(t('ca_per'))) + p271Th(esc(t('ca_oth'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    ls.forEach(x => {
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.name || x.login)}</b>
+        <div class="hint" style="margin:0;">${esc(x.login)} · ${esc(x.book === 'FNB' ? 'F&B' : x.book)} · ${esc(x.stores)} · ${p271Num(x.days)} ${esc(t('ca_days'))} · ${p271Num(x.receipts)} ${esc(t('ca_rc'))}${x.name ? '' : ` · ${esc(t('ca_unmapped'))}`}</div>
+        <div class="hint" style="margin:0;">${esc(t('ca_nd'))} ${p271Num(x.nosale)} · ${esc(t('ca_rf'))} ${p271Num(x.refunds)}${Number(x.refund_rm) ? ` (RM ${p271Num(x.refund_rm, 2)})` : ''} · ${esc(t('ca_rp'))} ${p271Num(x.reprints)}</div>
+        ${extras(x) ? `<div class="hint" style="margin:0;">${extras(x)}</div>` : ''}`, true)}${p271Td(p294Rate(x[key], x['store_' + key], x[cnt]))}${p271Td(x['store_' + key] == null ? '–' : p271Num(x['store_' + key], 1))}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { who = x.key; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('ca_back'))}</button>`);
+    b.onclick = () => { who = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;"><b>${esc(r.name || String(r.user || '').split('|')[1] || '')}</b> · ${esc(r.user || '')} · ${range(r)}</p>`));
+    const ds = Array.isArray(r.days) ? r.days : [];
+    if(!ds.length){ box.appendChild(p271Empty(t('ca_none'))); return; }
+    const trs = ds.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(dayRepDate(x.day))}</b> · ${esc(x.store)}
+      <div class="hint" style="margin:0;">${p271Num(x.receipts)} ${esc(t('ca_rc'))} · RM ${p271Num(x.sales, 2)}</div>
+      <div class="hint" style="margin:0;">${esc(t('ca_rf'))} ${p271Num(x.refunds)}${Number(x.refund_rm) ? ` (RM ${p271Num(x.refund_rm, 2)})` : ''} · ${esc(t('ca_rp'))} ${p271Num(x.reprints)}${extras(x) ? ' · ' + extras(x) : ''}</div>`, true)}${p271Td(`<b>${p271Num(x.nosale)}</b>`)}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(esc(t('ca_nd'))), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('cashier_actions', {p_user: who || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!who){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_cact'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
