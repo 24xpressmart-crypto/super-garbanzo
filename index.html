@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-09.387';
+const APP_BUILD = '2026-12-10.388';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -12742,6 +12742,10 @@ function receiveView(){
             && !confirm(p287Fill(t('bc_confirm'), {a: ex.amount.toFixed(2), r: ex.ret.toFixed(2), e: ex.expect.toFixed(2), p: ex.paid.toFixed(2)}))) return; }
         { const amtN = Number(String(cur.amount || '').replace(/[^0-9.\-]/g, ''));   // patch 209: "1" is not the total on the paper
           if(cur.docKind !== 'online' && amtN > 0 && amtN < 5 && receiptLines(cur).length >= 2 && !confirm(t('recv_total_tiny').split('{v}').join(String(cur.amount).trim()))) return; }
+        // patch 293 (10 Dec, owner: "vhealth care is consignment"): consignment goods have no price at the door, the supplier invoices
+        // later from what sells. Their lines go in at 0, as every earlier V Healthcare receipt did; nothing is typed by hand.
+        const P293_CONSIGN = ['4000-V007'];
+        if(P293_CONSIGN.includes(String(cur.supplierCode || '').toUpperCase())) receiptLines(cur).forEach(l => { if(l && Number(l.qty) > 0 && (l.amount == null || String(l.amount).trim() === '')) l.amount = '0'; });
         { const blankAmt = cur.docKind !== 'online' ? receiptLines(cur).filter(l => l && Number(l.qty) > 0 && (l.amount == null || String(l.amount).trim() === '')) : [];   // 20 Nov: a line with no RM amount went in blank (Premio, 13 cases); FOC items are typed as 0
           if(blankAmt.length){ toast(t('recv_amt_blank').split('{n}').join(blankAmt.length).split('{x}').join(blankAmt.slice(0, 3).map(l => l.name || l.code || '?').join(', '))); return; } }
         if(!confirm(t('recv_confirm_send'))) return;
