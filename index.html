@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-10.388';
+const APP_BUILD = '2026-12-10.389';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -741,7 +741,7 @@ const I18N = {
     tasks_overview:'各店完成情况', tasks_pick_branch:'请先在打卡页选择门店', home_tasks_today:'今日任务', label_items:'项',
     clock_branch_label:'打卡门店', clock_branch_none:'不选门店（按最近售货机核对）', clock_branch_home:'本店', geo_branch_no_coords:'该门店尚未设定位置，无法核对距离',
     flag_cover:'支援', flag_manual:'补卡', report_cover:'支援', btn_export_detail:'导出每日明细', btn_export_payroll:'导出工资工时', btn_export_payroll_detail:'导出工资明细', btn_export_location:'导出定位明细', loc_flag_no_location:'没有定位', loc_flag_not_configured:'门店未设坐标', loc_summary:'这个月共 {n} 笔打卡：{ok} 正常、{far} 太远、{none} 没有定位。', openin_summary:'现在有 {n} 人打了上班卡，超过 20 小时还没下班卡。', overtime_summary:'现在有 {n} 人已经超过工时上限，还没下班卡。', field_public_holidays:'公共假期（YYYY-MM-DD，逗号分隔）',
-    btn_punch_request:'补卡申请', btn_swap_request:'换班申请', sheet_punch:'补卡申请', sheet_swap:'换班申请',
+    btn_punch_request:'补卡申请', btn_swap_request:'换班申请', ps_btn:'我的工资单', ps_title:'我的工资单', ps_none:'还没有工资单', ps_load_fail:'读取失败，请再试', ps_earn:'收入', ps_ded:'扣除', ps_er:'公司另付（不从你工资扣）', ps_gross:'总收入', ps_tded:'总扣除', ps_adj:'调整', ps_net:'实发工资', ps_print:'打印 / 存 PDF', ps_src:'资料来自 HR 工资表', ps_private:'只有你自己看得到这张工资单', ps_pin:'输入你的 PIN 才能看工资单', ps_open:'打开', ps_badpin:'PIN 不对，还可以试 {n} 次', ps_locked:'PIN 错太多次，请 15 分钟后再试', ps_missing:'没看到某个月？那个月还在跟银行核对，对好了才会出现。', sheet_punch:'补卡申请', sheet_swap:'换班申请',
     field_punch_type:'补卡类型', field_time:'时间', field_branch_opt:'门店（可选）', field_my_shift:'要换出的班', field_swap_with:'换给谁', field_take_shift:'接手对方的班（可选）', opt_none:'不接手',
     err_no_upcoming_shift:'你没有可换的排班', err_take_shift_owner:'接手的班必须属于换班对象', punch_label:'补卡', swap_label:'换班', toast_request_submitted:'申请已提交',
     pending_punch_title:'待审批补卡', pending_swap_title:'待审批换班', pp_group_line:'{n} 笔待处理，点击查看每一笔',
@@ -996,7 +996,7 @@ const I18N = {
     tasks_overview:'Completion by store', tasks_pick_branch:'Pick a store on the Clock page first', home_tasks_today:'Tasks today', label_items:'items',
     clock_branch_label:'Store', clock_branch_none:'No store (check nearest machine)', clock_branch_home:'home', geo_branch_no_coords:'This store has no location set yet, distance not checked',
     flag_cover:'Cover', flag_manual:'Manual', report_cover:'Cover', btn_export_detail:'Export daily detail', btn_export_payroll:'Export payroll hours', btn_export_payroll_detail:'Export payroll detail', btn_export_location:'Export location detail', loc_flag_no_location:'No location', loc_flag_not_configured:'Store has no pin set', loc_summary:'{n} punches this month: {ok} normal, {far} too far, {none} no location.', openin_summary:'{n} staff clocked in and still no clock-out, over 20 hours now.', overtime_summary:'{n} staff already past their overtime cap, still not clocked out.', field_public_holidays:'Public holidays (YYYY-MM-DD, comma-separated)',
-    btn_punch_request:'Missed punch', btn_swap_request:'Shift swap', sheet_punch:'Missed punch request', sheet_swap:'Shift swap request',
+    btn_punch_request:'Missed punch', btn_swap_request:'Shift swap', ps_btn:'My payslips', ps_title:'My payslips', ps_none:'No payslip yet', ps_load_fail:'Could not load, please try again', ps_earn:'Earnings', ps_ded:'Deductions', ps_er:'Company also pays (not taken from you)', ps_gross:'Gross pay', ps_tded:'Total deductions', ps_adj:'Adjustment', ps_net:'Net pay', ps_print:'Print / save PDF', ps_src:'From the HR payroll sheet', ps_private:'Only you can see this payslip', ps_pin:'Enter your PIN to see your payslips', ps_open:'Open', ps_badpin:'Wrong PIN, {n} tries left', ps_locked:'Too many wrong PINs, try again in 15 minutes', ps_missing:'Missing a month? It is still being checked against the bank and will show once it ties.', sheet_punch:'Missed punch request', sheet_swap:'Shift swap request',
     field_punch_type:'Punch type', field_time:'Time', field_branch_opt:'Store (optional)', field_my_shift:'My shift to give', field_swap_with:'Swap with', field_take_shift:'Take their shift (optional)', opt_none:'None',
     err_no_upcoming_shift:'You have no upcoming shifts', err_take_shift_owner:'The shift to take must belong to the swap partner', punch_label:'Punch', swap_label:'Swap', toast_request_submitted:'Request submitted',
     pending_punch_title:'Pending punch requests', pending_swap_title:'Pending shift swaps', pp_group_line:'{n} pending — tap to review each one',
@@ -1251,7 +1251,7 @@ const I18N = {
     tasks_overview:'Penyiapan mengikut kedai', tasks_pick_branch:'Pilih kedai di halaman Daftar Masuk dahulu', home_tasks_today:'Tugas hari ini', label_items:'item',
     clock_branch_label:'Kedai', clock_branch_none:'Tiada kedai (semak mesin terdekat)', clock_branch_home:'kedai sendiri', geo_branch_no_coords:'Kedai ini belum ada lokasi, jarak tidak disemak',
     flag_cover:'Bantu kedai lain', flag_manual:'Manual', report_cover:'Bantu kedai lain', btn_export_detail:'Eksport butiran harian', btn_export_payroll:'Eksport jam gaji', btn_export_payroll_detail:'Eksport butiran gaji', btn_export_location:'Eksport butiran lokasi', loc_flag_no_location:'Tiada lokasi', loc_flag_not_configured:'Kedai belum ada titik lokasi', loc_summary:'{n} cap bulan ini: {ok} normal, {far} terlalu jauh, {none} tiada lokasi.', openin_summary:'{n} staf dah clock in, lebih 20 jam belum clock out.', overtime_summary:'{n} staf dah lepas had overtime, belum clock out.', field_public_holidays:'Cuti umum (YYYY-MM-DD, dipisah koma)',
-    btn_punch_request:'Terlupa daftar', btn_swap_request:'Tukar syif', sheet_punch:'Permohonan terlupa daftar', sheet_swap:'Permohonan tukar syif',
+    btn_punch_request:'Terlupa daftar', btn_swap_request:'Tukar syif', ps_btn:'Slip gaji saya', ps_title:'Slip gaji saya', ps_none:'Belum ada slip gaji', ps_load_fail:'Gagal dimuat, cuba lagi', ps_earn:'Pendapatan', ps_ded:'Potongan', ps_er:'Syarikat bayar juga (tidak dipotong)', ps_gross:'Gaji kasar', ps_tded:'Jumlah potongan', ps_adj:'Pelarasan', ps_net:'Gaji bersih', ps_print:'Cetak / simpan PDF', ps_src:'Dari helaian gaji HR', ps_private:'Hanya anda boleh lihat slip ini', ps_pin:'Masukkan PIN anda untuk lihat slip gaji', ps_open:'Buka', ps_badpin:'PIN salah, tinggal {n} cubaan', ps_locked:'Terlalu banyak PIN salah, cuba lagi selepas 15 minit', ps_missing:'Tiada bulan tertentu? Ia masih disemak dengan bank dan akan keluar bila sepadan.', sheet_punch:'Permohonan terlupa daftar', sheet_swap:'Permohonan tukar syif',
     field_punch_type:'Jenis daftar', field_time:'Masa', field_branch_opt:'Kedai (pilihan)', field_my_shift:'Syif saya untuk diserahkan', field_swap_with:'Tukar dengan', field_take_shift:'Ambil syif mereka (pilihan)', opt_none:'Tiada',
     err_no_upcoming_shift:'Anda tiada syif akan datang', err_take_shift_owner:'Syif yang diambil mesti milik rakan tukar', punch_label:'Daftar', swap_label:'Tukar', toast_request_submitted:'Permohonan dihantar',
     pending_punch_title:'Permohonan daftar menunggu', pending_swap_title:'Tukar syif menunggu', pp_group_line:'{n} menunggu — ketik untuk semak satu-satu',
@@ -2730,6 +2730,54 @@ function goHomeGroup(id){
 }
 
 /* ============================ MODAL ============================ */
+// patch 292: payslips. Server row-level rules let each person read ONLY their own (admin too); nobody writes through the App.
+const PS_EARN_ZH={'Basic':'基本工资','MONTHLY':'月薪','Working Day- Hour':'工作日加时','Public Holiday-Daily':'公共假期','Rest Day-Hourly':'休息日加时','Allowances':'津贴','KPI ALW':'KPI 津贴','Night Shift-Local':'夜班','Night Shift- For':'夜班','Petrol Allowance':'油钱津贴','PETROL- FOREIGN':'油钱津贴','TRAVEL ALLOWANCE':'交通津贴','VARIABLE ALLOWANCE':'浮动津贴','FOREIGNER':'外劳津贴','BACKPAY':'补发','Other pay':'其他收入','Gross pay':'总收入','EPF':'公积金 EPF','SOCSO':'社险 SOCSO','EIS':'就业保险 EIS','PCB Normal':'所得税 PCB','PCB Additional':'额外 PCB','CP38':'税务扣款 CP38','UL':'无薪假','Advance Deduct':'预支扣回','Gross Zakat':'天课 Zakat','Employer EPF':'公司 EPF','Employer SOCSO':'公司 SOCSO','Employer EIS':'公司 EIS'};
+function psLabel(k){ return S.lang==='zh' && PS_EARN_ZH[k] ? PS_EARN_ZH[k] : k; }
+function psMonth(m){ const [y,mm]=String(m).split('-'); return S.lang==='zh' ? y+'年'+(+mm)+'月' : new Date(+y,+mm-1,1).toLocaleString(S.lang==='ms'?'ms-MY':'en-GB',{month:'long',year:'numeric'}); }
+async function openPayslips(){   // 292b: PIN every time; slips come only from payslip_open(pin), kept in this sheet only
+  const body=el(`<div><div class="hint">${esc(t('ps_pin'))}</div>
+    <input id="psPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" style="width:100%;font-size:22px;letter-spacing:6px;text-align:center;margin:8px 0;">
+    <div id="psMsg" class="hint" style="color:#c0392b;"></div></div>`);
+  const go=el(`<button class="btn block primary">${esc(t('ps_open'))}</button>`);
+  openSheet(t('ps_title'), body, go);
+  const pin=body.querySelector('#psPin'), msg=body.querySelector('#psMsg'); setTimeout(()=>pin.focus(),50);
+  pin.onkeydown=e=>{ if(e.key==='Enter') go.click(); };
+  go.onclick=async()=>{
+    const v=pin.value.trim(); if(!v) return; go.disabled=true; msg.textContent='';
+    let r; try{ r=await rpc('payslip_open',{p_pin:v}); }
+    catch(e){ go.disabled=false; pin.value=''; msg.textContent=/locked/.test(String(e.message))?t('ps_locked'):t('ps_load_fail'); return; }
+    pin.value=''; go.disabled=false;
+    if(!r||!r.ok){ msg.textContent=(r&&r.left===0)?t('ps_locked'):t('ps_badpin').replace('{n}',r?r.left:'?'); return; }
+    showPayslipList((r.slips||[]).filter(p=>p&&p.employeeId===S.employeeId));
+  };
+}
+function showPayslipList(rows){
+  const body=el(`<div><div class="hint">${esc(t('ps_private'))}</div><div class="list" id="psList"></div><div class="hint" style="margin-top:10px;">${esc(t('ps_missing'))}</div></div>`);
+  const list=body.querySelector('#psList');
+  if(!rows.length) list.appendChild(el(`<div class="hint">${esc(t('ps_none'))}</div>`));
+  rows.forEach(p=>{ const r=el(`<div class="list-row"><div class="lr-main"><div class="lr-title">${esc(psMonth(p.month))}</div><div class="lr-sub">${esc(t('ps_net'))} ${esc(money(p.net))}</div></div><span>›</span></div>`); r.onclick=()=>openPayslip(p,rows); list.appendChild(r); });
+  openSheet(t('ps_title'), body);
+}
+function payslipHTML(p){
+  const sec=(title,lines)=>lines&&lines.length?`<div style="font-weight:700;margin:12px 0 4px;">${esc(title)}</div>`+lines.map(x=>`<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed #ddd;"><span>${esc(psLabel(x.k))}</span><span>${esc(money(x.v))}</span></div>`).join(''):'';
+  const tot=(k,v,b)=>`<div style="display:flex;justify-content:space-between;padding:4px 0;${b?'font-weight:800;font-size:17px;border-top:2px solid #333;margin-top:6px;padding-top:8px;':'font-weight:700;'}"><span>${esc(t(k))}</span><span>${esc(money(v))}</span></div>`;
+  return `<div class="payslip" style="font:14px system-ui;">
+    <div style="font-weight:800;font-size:16px;">24 XPRESS · ${esc(psMonth(p.month))}</div>
+    <div style="margin:4px 0 2px;font-weight:700;">${esc(p.name)}</div><div class="hint" style="margin:0;">${esc([p.branch,p.group].filter(Boolean).join(' · '))}</div>
+    ${sec(t('ps_earn'),p.earnings)}${tot('ps_gross',p.gross)}
+    ${sec(t('ps_ded'),p.deductions)}${tot('ps_tded',p.totalDeduct)}
+    ${p.adjustment?tot('ps_adj',p.adjustment):''}${tot('ps_net',p.net,true)}
+    ${sec(t('ps_er'),p.employer)}
+    <div class="hint" style="margin-top:12px;">${esc(t('ps_src'))}${p.source?' · '+esc(p.source):''}</div></div>`;
+}
+function openPayslip(p,rows){
+  const body=el('<div>'+payslipHTML(p)+'</div>');
+  const pr=el(`<button class="btn block" style="margin-top:12px;">${esc(t('ps_print'))}</button>`);
+  pr.onclick=()=>{ const old=document.getElementById('printArea'); if(old) old.remove(); const area=el('<div id="printArea"></div>'); area.innerHTML=payslipHTML(p); document.body.appendChild(area); window.print(); setTimeout(()=>area.remove(),1000); };
+  const foot=el('<div></div>'); foot.appendChild(pr);
+  if(rows){ const bk=el(`<button class="btn block" style="margin-top:8px;">‹ ${esc(t('ps_title'))}</button>`); bk.onclick=()=>showPayslipList(rows); foot.appendChild(bk); }
+  openSheet(t('ps_title'), body, foot);
+}
 function openSheet(title, bodyHTML, footNode){
   const wrap=$('modalWrap');
   $('sheet').innerHTML = `<div class="sheet-head"><h3>${esc(title)}</h3><button class="xbtn" id="sheetClose">${ICONS.x}</button></div><div id="sheetBody"></div>`;
@@ -6247,6 +6295,7 @@ function meView(){
     const pb=el(`<button class="btn block">${esc(t('btn_punch_request'))}</button>`); pb.onclick=()=>openPunchRequestForm();
     const sb=el(`<button class="btn block">${esc(t('btn_swap_request'))}</button>`); sb.onclick=()=>openSwapRequestForm();
     rr.appendChild(pb); rr.appendChild(sb); c.appendChild(rr); }
+  { const psb=el(`<button class="btn block" style="margin:0 0 12px;">🧾 <span>${esc(t('ps_btn'))}</span></button>`); psb.onclick=()=>openPayslips(); c.appendChild(psb); }   // patch 292
 
   c.appendChild(el(`<h2 class="sec">${esc(t('my_requests'))}</h2>`));
   const myLeaves=S.leaveRequests.filter(l=>l.employeeId===e.id).slice(0,8);
