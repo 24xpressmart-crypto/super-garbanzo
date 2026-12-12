@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-12.396';
+const APP_BUILD = '2026-12-12.397';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19256,6 +19256,7 @@ function appsDataGroups(){
   if(adm) sales.push(T('d_cact', 'alert', 'c-red', () => openCashierActions()));   // patch 294: HQ only (staff names)
   if(adm) sales.push(T('d_pmix', 'card', 'c-teal', () => openPaymentMix()));   // patch 297: HQ only (all stores)
   if(adm) sales.push(T('d_dpat', 'calendar', 'c-blue', () => openDayPattern()));   // patch 298: HQ only (all stores)
+  if(adm) sales.push(T('d_busy', 'clock', 'c-purple', () => openBusyHours()));   // patch 299: HQ only (all stores)
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -20919,6 +20920,105 @@ function openDayPattern(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_dpat'), body);
+  load();
+}
+/* patch 299 (12 Dec 2026): 繁忙时段 Busy hours (Sales tile d_busy, HQ only - all stores).
+   Goods sales by weekday x hour, last 28 days vs the 28 days before, from the POS hourly lines (E-PAY / reloads left out).
+   5 parts of the day, each store's open hours and busiest hour; tap a store for its heat map and each hour.
+   Read-only: server patch299_busy_hours.sql (public.busy_hours). */
+const P299_I18N = {
+  zh:{d_busy:'繁忙时段', bz_hint:'每间店星期几、几点卖最多，最近 28 天和再前 28 天比。只算货品，E-PAY / 充值不算。', bz_all:'全部门店', bz_chg:'比上 28 天', bz_skip:'E-PAY / 充值（不算）', bz_by_sales:'卖最多', bz_by_drop:'跌最多', bz_tap:'点一间店看它的热图和每个钟头。', bz_back:'← 返回', bz_none:'没有资料。', bz_now:'最近 28 天', bz_before:'再前 28 天', bz_peak:'最忙', bz_open:'有卖', bz_24:'24 小时', bz_map:'热图（每格 = 那个钟头平均卖多少，颜色越深越多）', bz_parts:'一天 5 段', bz_hours:'每个钟头（平均每天）', bz_worst:'跌最多', bz_best:'升最多', bz_hr:'钟头',
+      bz_night:'深夜 23–06', bz_morning:'早上 06–11', bz_midday:'中午 11–15', bz_afternoon:'下午 15–19', bz_evening:'晚上 19–23'},
+  en:{d_busy:'Busy hours', bz_hint:'When each store sells most, by weekday and hour, last 28 days vs the 28 days before. Goods only; E-PAY / reloads left out.', bz_all:'All stores', bz_chg:'vs last 28 days', bz_skip:'E-PAY / reloads (left out)', bz_by_sales:'most sales', bz_by_drop:'biggest fall', bz_tap:'Tap a store for its heat map and each hour.', bz_back:'← Back', bz_none:'No data.', bz_now:'last 28 days', bz_before:'28 days before', bz_peak:'busiest', bz_open:'selling', bz_24:'24 hours', bz_map:'Heat map (each box = average sales in that hour; darker = more)', bz_parts:'5 parts of the day', bz_hours:'Each hour (average day)', bz_worst:'fell most', bz_best:'grew most', bz_hr:'Hour',
+      bz_night:'night 23–06', bz_morning:'morning 06–11', bz_midday:'midday 11–15', bz_afternoon:'afternoon 15–19', bz_evening:'evening 19–23'},
+  ms:{d_busy:'Waktu sibuk', bz_hint:'Bila setiap kedai paling laku, ikut hari dan jam, 28 hari lepas berbanding 28 hari sebelumnya. Barang sahaja; E-PAY / tambah nilai tidak dikira.', bz_all:'Semua kedai', bz_chg:'berbanding 28 hari lepas', bz_skip:'E-PAY / tambah nilai (tidak dikira)', bz_by_sales:'jualan tertinggi', bz_by_drop:'paling jatuh', bz_tap:'Tekan kedai untuk peta haba dan setiap jam.', bz_back:'← Kembali', bz_none:'Tiada data.', bz_now:'28 hari lepas', bz_before:'28 hari sebelumnya', bz_peak:'paling sibuk', bz_open:'ada jualan', bz_24:'24 jam', bz_map:'Peta haba (setiap kotak = purata jualan jam itu; lebih gelap = lebih banyak)', bz_parts:'5 waktu sehari', bz_hours:'Setiap jam (purata sehari)', bz_worst:'paling jatuh', bz_best:'paling naik', bz_hr:'Jam',
+      bz_night:'malam 23–06', bz_morning:'pagi 06–11', bz_midday:'tengah hari 11–15', bz_afternoon:'petang 15–19', bz_evening:'malam awal 19–23'}
+};
+Object.keys(P299_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P299_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P299_I18N[l][k]; }); });
+const P299_P = ['morning', 'midday', 'afternoon', 'evening', 'night'];
+const P299_H = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5];   // a store day runs 06:00 to 05:59
+function p299Hr(h){ h = ((Number(h) % 24) + 24) % 24; return (h < 10 ? '0' : '') + h + ':00'; }
+function p299Wd(n){ return t('dpt_w' + n); }   // weekday names from patch 298
+function p299Map(cells){   // 7 x 24 heat map
+  const m = {}; let mx = 0;
+  (Array.isArray(cells) ? cells : []).forEach(c => { const v = Number(c.a) || 0; m[c.dw + '_' + c.hr] = v; if(v > mx) mx = v; });
+  if(!mx) return '';
+  const head = P299_H.map(h => `<th style="font-size:9px; font-weight:400; padding:0; text-align:left;">${h % 3 === 0 ? h : ''}</th>`).join('');
+  const rows = [1, 2, 3, 4, 5, 6, 7].map(w => `<tr><th style="font-size:10px; font-weight:600; padding:0 3px 0 0; text-align:left;">${esc(p299Wd(w))}</th>${P299_H.map(h => {
+      const v = m[w + '_' + h] || 0, k = v / mx;
+      return `<td title="${esc(p299Wd(w))} ${p299Hr(h)} RM ${p271Num(v, 0)}" style="padding:0; height:16px; border:1px solid #fff; background:${v ? `rgba(21,101,192,${(0.08 + 0.92 * k).toFixed(2)})` : '#F3F3F0'};"></td>`; }).join('')}</tr>`).join('');
+  return `<table style="width:100%; border-collapse:collapse; table-layout:fixed;"><tr><th style="width:24px;"></th>${head}</tr>${rows}</table>`;
+}
+function openBusyHours(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', sort = 'sales', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('bz_hint'))}</p>`));
+  const ch = p271Chips(body, [['sales', t('bz_by_sales')], ['drop', t('bz_by_drop')]], sort, k => { sort = k; if(!br && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const range = (a, b) => `${esc(dayRepDate(a))} – ${esc(dayRepDate(b))}`;
+  const open = x => x.first_hr == null ? '' : (Number(x.last_hr) - Number(x.first_hr) >= 23 ? esc(t('bz_24')) : `${p299Hr(x.first_hr)}–${p299Hr(Number(x.last_hr) + 1)}`);
+  const peak = p => p ? `${esc(p299Wd(p.dw))} ${p299Hr(p.hr)} RM ${p271Num(p.a, 0)}` : '';
+  const partsTable = parts => {
+    const rows = P299_P.filter(k => parts[k]).map(k => { const v = parts[k];
+      return `<tr>${p271Td(esc(t('bz_' + k)), true)}${p271Td(p271Num(v.c, 2))}${p271Td(p271Num(v.p, 2))}${p271Td(p297Chg(v.c, v.p))}</tr>`; }).join('');
+    return p271Tbl(p271Th('', true) + p271Th(esc(t('bz_now'))) + p271Th(esc(t('bz_before'))) + p271Th('±'), rows);
+  };
+  const worstPart = parts => { let w = null;
+    P299_P.forEach(k => { const v = parts[k]; if(!v) return; const d = Number(v.c || 0) - Number(v.p || 0); if(!w || d < w.d) w = {k, d, c: v.c, p: v.p}; });
+    return w && w.d < 0 ? `<span style="color:#C62828;">${esc(t('bz_worst'))}: ${esc(t('bz_' + w.k))} RM ${p271Num(w.d, 0)}</span>` : ''; };
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const tt = r.totals || {}, cur = P299_P.reduce((a, k) => a + Number((tt[k] || {}).c || 0), 0), prev = P299_P.reduce((a, k) => a + Number((tt[k] || {}).p || 0), 0);
+    const sk = r.skipped || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('bz_now'))}: ${range(r.from, r.to)} · ${esc(t('bz_before'))}: ${range(r.prev_from, r.prev_to)}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${esc(t('bz_all'))}</b> RM <b>${p271Num(cur, 2)}</b> · ${esc(t('bz_chg'))} ${p297Chg(cur, prev)}</div>
+      <div class="hint" style="margin:0 0 4px;">${esc(t('bz_skip'))}: RM ${p271Num(sk.c, 2)} (${p297Chg(sk.c, sk.p)})</div>
+      ${partsTable(tt)}<p class="hint" style="margin:6px 0 2px;">${esc(t('bz_map'))}</p>${p299Map(r.grid)}</div>`));
+    const st = (Array.isArray(r.stores) ? r.stores : []).slice();
+    if(!st.length){ box.appendChild(p271Empty(t('bz_none'))); return; }
+    st.sort((a, b) => sort === 'drop' ? (Number(a.cur || 0) - Number(a.prev || 0)) - (Number(b.cur || 0) - Number(b.prev || 0)) : (Number(b.cur) || 0) - (Number(a.cur) || 0));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;">${esc(t('bz_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th('RM'), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    st.forEach(x => {
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.o)}</b> <span class="hint" style="margin:0;">${esc(t('bz_open'))} ${open(x)}</span>
+        <div class="hint" style="margin:0;">${esc(t('bz_peak'))}: ${peak(x.peak)}</div><div class="hint" style="margin:0;">${worstPart(x.parts || {})}</div>`, true)}${p271Td(`${p271Num(x.cur, 2)}<div class="hint" style="margin:0;">${p297Chg(x.cur, x.prev)}</div>`)}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { br = x.o; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('bz_back'))}</button>`);
+    b.onclick = () => { br = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    const s = (Array.isArray(r.stores) ? r.stores : []).find(x => x.o === r.branch) || {};
+    const sk = r.skipped || {};
+    box.appendChild(el(`<p style="margin:0 0 2px;"><b>${esc(r.branch || '')}</b> RM <b>${p271Num(s.cur, 2)}</b> · ${esc(t('bz_chg'))} ${p297Chg(s.cur, s.prev)}</p>`));
+    box.appendChild(el(`<div class="hint" style="margin:0 0 6px;">${esc(t('bz_open'))} ${open(s)} · ${esc(t('bz_peak'))}: ${peak(s.peak)}${Number(sk.c) || Number(sk.p) ? `<br>${esc(t('bz_skip'))}: RM ${p271Num(sk.c, 2)} (${p297Chg(sk.c, sk.p)})` : ''}</div>`));
+    if(s.parts) box.appendChild(el(`<div>${partsTable(s.parts)}</div>`));
+    const map = p299Map(r.sgrid);
+    if(map) box.appendChild(el(`<div><p class="hint" style="margin:6px 0 2px;">${esc(t('bz_map'))}</p>${map}</div>`));
+    const hs = (Array.isArray(r.hours) ? r.hours : []).filter(h => Number(h.a) >= 1 || Number(h.p) >= 1).sort((a, b) => P299_H.indexOf(Number(a.hr)) - P299_H.indexOf(Number(b.hr)));
+    if(!hs.length){ box.appendChild(p271Empty(t('bz_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;"><b>${esc(t('bz_hours'))}</b></p>`));
+    const mx = Math.max(1, ...hs.map(h => Math.max(Number(h.a) || 0, Number(h.p) || 0)));
+    const trs = hs.map(h => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`${p299Hr(h.hr)}<div style="height:5px; width:${(Number(h.a || 0) * 100 / mx).toFixed(1)}%; background:#1565C0; border-radius:2px;"></div>`, true)}${p271Td(p271Num(h.a, 2))}${p271Td(p271Num(h.p, 2))}${p271Td(p297Chg(h.a, h.p))}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th(esc(t('bz_hr')), true) + p271Th(esc(t('bz_now'))) + p271Th(esc(t('bz_before'))) + p271Th('±'), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('busy_hours', {p_branch: br || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!br){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_busy'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
