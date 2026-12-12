@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-12.395';
+const APP_BUILD = '2026-12-12.396';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19255,6 +19255,7 @@ function appsDataGroups(){
   if(adm) sales.push(T('d_league', 'users', 'c-amber', () => openStoreLeague()));   // patch 291: HQ only (cost + all stores)
   if(adm) sales.push(T('d_cact', 'alert', 'c-red', () => openCashierActions()));   // patch 294: HQ only (staff names)
   if(adm) sales.push(T('d_pmix', 'card', 'c-teal', () => openPaymentMix()));   // patch 297: HQ only (all stores)
+  if(adm) sales.push(T('d_dpat', 'calendar', 'c-blue', () => openDayPattern()));   // patch 298: HQ only (all stores)
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -20815,6 +20816,109 @@ function openPaymentMix(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_pmix'), body);
+  load();
+}
+/* patch 298 (12 Dec 2026): 星期规律 Day pattern (Sales tile d_dpat, HQ only - all stores).
+   Each store's till total per day for the last 8 weeks: normal sales per weekday, and the odd days
+   (below 60% / above 160% of that store's usual for the same weekday, or no till data on a normal trading day).
+   Tap a store for its 8-week calendar. Read-only: server patch298_day_pattern.sql (public.day_pattern). */
+const P298_I18N = {
+  zh:{d_dpat:'星期规律', dpt_hint:'每间店最近 8 个星期每天卖多少。和同一个星期几的平常数比，找出特别低、特别高、或没有收银资料的日子。', dpt_all:'全部门店', dpt_avg:'每天平均', dpt_by_sales:'卖最多', dpt_by_odd:'怪日子最多', dpt_best:'最好', dpt_worst:'最差', dpt_low:'特别低', dpt_high:'特别高', dpt_miss:'没有资料', dpt_odd:'怪日子', dpt_normal:'平常', dpt_tap:'点一间店看 8 个星期的日历。', dpt_back:'← 返回', dpt_none:'没有资料。', dpt_noodd:'没有怪日子。', dpt_cal:'日历（红 = 特别低，绿 = 特别高，灰 = 没有资料）', dpt_rec:'张单', dpt_more:'只显示前 40 个。',
+      dpt_w1:'一', dpt_w2:'二', dpt_w3:'三', dpt_w4:'四', dpt_w5:'五', dpt_w6:'六', dpt_w7:'日'},
+  en:{d_dpat:'Day pattern', dpt_hint:'Each store\'s sales per day for the last 8 weeks. Each day is held against that store\'s usual for the same weekday, to find days that were very low, very high, or have no till data.', dpt_all:'All stores', dpt_avg:'per day', dpt_by_sales:'most sales', dpt_by_odd:'most odd days', dpt_best:'best', dpt_worst:'slowest', dpt_low:'very low', dpt_high:'very high', dpt_miss:'no data', dpt_odd:'Odd days', dpt_normal:'usual', dpt_tap:'Tap a store for its 8-week calendar.', dpt_back:'← Back', dpt_none:'No data.', dpt_noodd:'No odd days.', dpt_cal:'Calendar (red = very low, green = very high, grey = no data)', dpt_rec:'receipts', dpt_more:'First 40 shown.',
+      dpt_w1:'Mon', dpt_w2:'Tue', dpt_w3:'Wed', dpt_w4:'Thu', dpt_w5:'Fri', dpt_w6:'Sat', dpt_w7:'Sun'},
+  ms:{d_dpat:'Corak hari', dpt_hint:'Jualan sehari setiap kedai untuk 8 minggu lepas. Setiap hari dibanding dengan biasa kedai itu untuk hari yang sama, untuk cari hari yang sangat rendah, sangat tinggi, atau tiada data kaunter.', dpt_all:'Semua kedai', dpt_avg:'sehari', dpt_by_sales:'jualan tertinggi', dpt_by_odd:'paling banyak hari luar biasa', dpt_best:'terbaik', dpt_worst:'paling perlahan', dpt_low:'sangat rendah', dpt_high:'sangat tinggi', dpt_miss:'tiada data', dpt_odd:'Hari luar biasa', dpt_normal:'biasa', dpt_tap:'Tekan kedai untuk kalendar 8 minggu.', dpt_back:'← Kembali', dpt_none:'Tiada data.', dpt_noodd:'Tiada hari luar biasa.', dpt_cal:'Kalendar (merah = sangat rendah, hijau = sangat tinggi, kelabu = tiada data)', dpt_rec:'resit', dpt_more:'40 pertama sahaja.',
+      dpt_w1:'Isn', dpt_w2:'Sel', dpt_w3:'Rab', dpt_w4:'Kha', dpt_w5:'Jum', dpt_w6:'Sab', dpt_w7:'Ahd'}
+};
+Object.keys(P298_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P298_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P298_I18N[l][k]; }); });
+const P298_K = {low: '#C62828', high: '#2E7D32', miss: '#757575'};
+function p298Wd(n){ return t('dpt_w' + n); }
+function p298Bars(wd){   // 7 small bars, Mon..Sun, best one darker
+  const a = (Array.isArray(wd) ? wd : []).map(Number), mx = Math.max(0, ...a);
+  if(!mx) return '';
+  return `<div style="display:flex; gap:3px; align-items:flex-end; height:34px; margin:4px 0 0;">${a.map((v, i) => `<div style="flex:1; text-align:center;">
+    <div title="${esc(p298Wd(i + 1))} ${p271Num(v, 0)}" style="height:${Math.max(2, Math.round(v * 24 / mx))}px; background:${v === mx ? '#1565C0' : '#90CAF9'}; border-radius:2px;"></div>
+    <div class="hint" style="margin:0; font-size:10px;">${esc(p298Wd(i + 1))}</div></div>`).join('')}</div>`;
+}
+function p298Odd(x){ const pct = Number(x.med) && x.t != null ? Math.round(Number(x.t) * 100 / Number(x.med)) : null;
+  return `<span style="color:${P298_K[x.k] || '#757575'};">${x.k === 'low' ? '▼' : x.k === 'high' ? '▲' : '✕'} ${esc(t('dpt_' + x.k))}</span>${pct != null ? ` ${pct}%` : ''}`; }
+function openDayPattern(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', sort = 'sales', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('dpt_hint'))}</p>`));
+  const ch = p271Chips(body, [['sales', t('dpt_by_sales')], ['odd', t('dpt_by_odd')]], sort, k => { sort = k; if(!br && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const dd = d => `${esc(dayRepDate(d))}`;
+  const range = r => `${dd(r.from)} – ${dd(r.to)}`;
+  const nOdd = x => (Number(x.low) || 0) + (Number(x.high) || 0) + (Number(x.miss) || 0);
+  const oddCounts = x => ['low', 'high', 'miss'].filter(k => Number(x[k])).map(k => `<span style="color:${P298_K[k]}; white-space:nowrap;">${k === 'low' ? '▼' : k === 'high' ? '▲' : '✕'} ${x[k]} ${esc(t('dpt_' + k))}</span>`).join(' · ');
+  const bestWorst = wd => { const a = (Array.isArray(wd) ? wd : []).map(Number); if(!a.some(v => v)) return '';
+    const live = a.map((v, i) => [v, i + 1]).filter(p => p[0] > 0), b = live.reduce((p, q) => q[0] > p[0] ? q : p), w = live.reduce((p, q) => q[0] < p[0] ? q : p);
+    return `${esc(t('dpt_best'))} ${esc(p298Wd(b[1]))} ${p271Num(b[0], 0)} · ${esc(t('dpt_worst'))} ${esc(p298Wd(w[1]))} ${p271Num(w[0], 0)}`; };
+  const oddTable = (list, showStore) => {
+    const rows = list.slice(0, 40).map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`${dd(x.d)}${showStore ? ' · <b>' + esc(x.o) + '</b>' : ''}<div class="hint" style="margin:0;">${p298Odd(x)}</div>`, true)}${p271Td(x.t != null ? p271Num(x.t, 2) : '–')}${p271Td(p271Num(x.med, 2))}</tr>`).join('');
+    return el(`<div>${p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('dpt_normal'))), rows)}${list.length > 40 ? `<p class="hint">${esc(t('dpt_more'))}</p>` : ''}</div>`);
+  };
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const st = (Array.isArray(r.stores) ? r.stores : []).slice();
+    if(!st.length){ box.appendChild(p271Empty(t('dpt_none'))); return; }
+    const wd = Array.isArray(r.wd) ? r.wd : [], av = wd.reduce((a, v) => a + Number(v || 0), 0) / (wd.length || 1);
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${esc(t('dpt_all'))}</b> · ${range(r)} · RM <b>${p271Num(r.total, 2)}</b></div>
+      <div class="hint" style="margin:0;">${esc(t('dpt_avg'))} RM ${p271Num(av, 0)} · ${bestWorst(wd)}</div>${p298Bars(wd)}</div>`));
+    st.sort((a, b) => sort === 'odd' ? nOdd(b) - nOdd(a) || (Number(b.tot) || 0) - (Number(a.tot) || 0) : (Number(b.tot) || 0) - (Number(a.tot) || 0));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;">${esc(t('dpt_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(t('dpt_avg'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    st.forEach(x => {
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.o)}</b> <span class="hint" style="margin:0;">${esc(bestWorst(x.wd))}</span>${p298Bars(x.wd)}
+        <div class="hint" style="margin:0;">${oddCounts(x)}</div>`, true)}${p271Td(p271Num(x.avg, 0))}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { br = x.o; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+    const odd = Array.isArray(r.odd) ? r.odd : [];
+    box.appendChild(el(`<p class="hint" style="margin:10px 0 4px;"><b>${esc(t('dpt_odd'))}</b></p>`));
+    box.appendChild(odd.length ? oddTable(odd, true) : p271Empty(t('dpt_noodd')));
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('dpt_back'))}</button>`);
+    b.onclick = () => { br = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    const s = (Array.isArray(r.stores) ? r.stores : []).find(x => x.o === r.branch) || {};
+    box.appendChild(el(`<p style="margin:0 0 2px;"><b>${esc(r.branch || '')}</b> · ${range(r)} · RM <b>${p271Num(s.tot, 2)}</b></p>`));
+    box.appendChild(el(`<div class="hint" style="margin:0 0 6px;">${esc(t('dpt_avg'))} RM ${p271Num(s.avg, 0)} · ${bestWorst(s.wd)}${p298Bars(s.wd)}</div>`));
+    const cal = Array.isArray(r.cal) ? r.cal : [];
+    if(cal.length){
+      box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;"><b>${esc(t('dpt_cal'))}</b></p>`));
+      const first = Number(cal[0].dw) || 1, cells = [];
+      for(let i = 1; i < first; i++) cells.push('<td></td>');
+      cal.forEach(c => {
+        const bg = c.k === 'low' ? '#FFCDD2' : c.k === 'high' ? '#C8E6C9' : c.k === 'miss' ? '#E0E0E0' : 'transparent';
+        const v = c.t == null ? '–' : (Number(c.t) >= 1000 ? (Number(c.t) / 1000).toFixed(1) + 'k' : String(Math.round(Number(c.t))));
+        cells.push(`<td title="${esc(dayRepDate(c.d))} RM ${c.t == null ? '–' : p271Num(c.t, 2)}${c.n ? ' · ' + c.n + ' ' + esc(t('dpt_rec')) : ''}" style="padding:3px 1px; text-align:center; background:${bg}; border:1px solid var(--border,#DAD9D2); font-size:11px;">
+          <div style="font-size:9px; color:#888;">${esc(String(c.d).slice(8, 10))}/${esc(String(c.d).slice(5, 7))}</div>${v}</td>`);
+      });
+      const rows = []; for(let i = 0; i < cells.length; i += 7) rows.push('<tr>' + cells.slice(i, i + 7).join('') + '</tr>');
+      box.appendChild(el(`<table style="width:100%; border-collapse:collapse; table-layout:fixed;"><tr>${[1, 2, 3, 4, 5, 6, 7].map(w => `<th style="font-size:11px; font-weight:600;">${esc(p298Wd(w))}</th>`).join('')}</tr>${rows.join('')}</table>`));
+    }
+    const odd = Array.isArray(r.odd) ? r.odd : [];
+    box.appendChild(el(`<p class="hint" style="margin:10px 0 4px;"><b>${esc(t('dpt_odd'))}</b></p>`));
+    box.appendChild(odd.length ? oddTable(odd, false) : p271Empty(t('dpt_noodd')));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('day_pattern', {p_branch: br || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!br){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_dpat'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
