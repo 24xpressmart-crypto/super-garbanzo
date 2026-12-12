@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-12.394';
+const APP_BUILD = '2026-12-12.395';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19254,6 +19254,7 @@ function appsDataGroups(){
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) sales.push(T('d_cat', 'grid', 'c-purple', () => openCategorySales(mb)));
   if(adm) sales.push(T('d_league', 'users', 'c-amber', () => openStoreLeague()));   // patch 291: HQ only (cost + all stores)
   if(adm) sales.push(T('d_cact', 'alert', 'c-red', () => openCashierActions()));   // patch 294: HQ only (staff names)
+  if(adm) sales.push(T('d_pmix', 'card', 'c-teal', () => openPaymentMix()));   // patch 297: HQ only (all stores)
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -20717,6 +20718,103 @@ function openStorePrices(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_sprice'), body);
+  load();
+}
+
+/* patch 297 (12 Dec 2026): 付款方式 Payment mix (Sales tile d_pmix, HQ only - all stores).
+   How each store is paid (cash, card, QR, e-wallet, on account), last 28 days vs the 28 days before,
+   from the POS payment lines (ties to the till total). Tap a store for its 8 weeks and each card bank / QR / wallet.
+   Read-only. */
+const P297_I18N = {
+  zh:{d_pmix:'付款方式', pm_hint:'每间店客人怎样付钱，最近 28 天和再前 28 天比。资料来自收银机的付款记录，总数等于收银机总数。', pm_cash:'现金', pm_card:'卡', pm_qr:'QR 扫码', pm_ewallet:'电子钱包', pm_account:'挂账', pm_other:'其他（礼券等）', pm_all:'全部门店', pm_chg:'比上 28 天', pm_pts:'点', pm_by_sales:'收最多', pm_by_cash:'现金变最多', pm_tap:'点一间店看每周和每种卡 / QR。', pm_back:'← 返回', pm_none:'没有资料。', pm_weeks:'每周', pm_lines:'每一种付款', pm_now:'最近 28 天', pm_before:'再前 28 天', pm_pay:'笔', pm_share:'占', pm_wk:'周'},
+  en:{d_pmix:'Payment mix', pm_hint:'How customers pay at each store, last 28 days vs the 28 days before. From the till payment lines; the total equals the till total.', pm_cash:'cash', pm_card:'card', pm_qr:'QR scan', pm_ewallet:'e-wallet', pm_account:'on account', pm_other:'other (vouchers etc.)', pm_all:'All stores', pm_chg:'vs last 28 days', pm_pts:'pts', pm_by_sales:'most taken', pm_by_cash:'biggest cash change', pm_tap:'Tap a store for its weeks and each card / QR.', pm_back:'← Back', pm_none:'No data.', pm_weeks:'By week', pm_lines:'Each payment kind', pm_now:'last 28 days', pm_before:'28 days before', pm_pay:'payments', pm_share:'share', pm_wk:'week'},
+  ms:{d_pmix:'Cara bayaran', pm_hint:'Cara pelanggan membayar di setiap kedai, 28 hari lepas berbanding 28 hari sebelumnya. Daripada rekod bayaran kaunter; jumlahnya sama dengan jumlah kaunter.', pm_cash:'tunai', pm_card:'kad', pm_qr:'imbas QR', pm_ewallet:'e-dompet', pm_account:'atas akaun', pm_other:'lain (baucar dll.)', pm_all:'Semua kedai', pm_chg:'berbanding 28 hari lepas', pm_pts:'mata', pm_by_sales:'kutipan tertinggi', pm_by_cash:'tunai paling berubah', pm_tap:'Tekan kedai untuk setiap minggu dan setiap kad / QR.', pm_back:'← Kembali', pm_none:'Tiada data.', pm_weeks:'Ikut minggu', pm_lines:'Setiap jenis bayaran', pm_now:'28 hari lepas', pm_before:'28 hari sebelumnya', pm_pay:'bayaran', pm_share:'bahagian', pm_wk:'minggu'}
+};
+Object.keys(P297_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P297_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P297_I18N[l][k]; }); });
+const P297_G = ['cash', 'card', 'qr', 'ewallet', 'account', 'other'];
+const P297_C = {cash: '#2E7D32', card: '#1565C0', qr: '#C2185B', ewallet: '#EF6C00', account: '#6A1B9A', other: '#757575'};
+function p297Pct(a, tot){ return Number(tot) ? Number(a || 0) * 100 / Number(tot) : 0; }
+function p297Bar(g, tot){   // one stacked bar: share of each payment group
+  const segs = P297_G.map(k => { const w = p297Pct(g[k], tot); return w > 0 ? `<span title="${esc(t('pm_' + k))}" style="display:inline-block; height:8px; width:${w.toFixed(2)}%; background:${P297_C[k]};"></span>` : ''; }).join('');
+  return `<div style="display:flex; width:100%; border-radius:4px; overflow:hidden; background:var(--border,#DAD9D2); margin:3px 0;">${segs}</div>`;
+}
+function p297Chg(now, before){
+  if(!Number(before)) return '';
+  const c = (Number(now) - Number(before)) * 100 / Number(before);
+  return `<span style="color:${c < 0 ? '#C62828' : '#2E7D32'};">${c >= 0 ? '+' : ''}${c.toFixed(1)}%</span>`;
+}
+function p297Pts(n){ const v = Math.round(n * 10) / 10; return v ? `<span class="hint" style="margin:0;">(${v > 0 ? '+' : ''}${v.toFixed(1)} ${esc(t('pm_pts'))})</span>` : ''; }
+function openPaymentMix(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', sort = 'sales', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('pm_hint'))}</p>`));
+  const ch = p271Chips(body, [['sales', t('pm_by_sales')], ['cash', t('pm_by_cash')]], sort, k => { sort = k; if(!br && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const range = (a, b) => `${esc(dayRepDate(a))} – ${esc(dayRepDate(b))}`;
+  const cashMove = x => { const g = x.g || {}; return p297Pct((g.cash || {}).a, x.cur) - p297Pct((g.cash || {}).p, x.prev); };
+  const shareLine = (g, cur, prev) => P297_G.filter(k => p297Pct((g[k] || {}).a, cur) >= 0.5 || Math.abs(p297Pct((g[k] || {}).a, cur) - p297Pct((g[k] || {}).p, prev)) >= 0.5).map(k => {
+      const gk = g[k] || {}, s = p297Pct(gk.a, cur);
+      return `<span style="white-space:nowrap;"><span style="color:${P297_C[k]};">■</span> ${esc(t('pm_' + k))} ${s.toFixed(1)}% ${p297Pts(s - p297Pct(gk.p, prev))}</span>`;
+    }).join(' · ');
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const c = r.totals || {}, cg = c.groups || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('pm_now'))}: ${range(r.from, r.to)} · ${esc(t('pm_before'))}: ${range(r.prev_from, r.prev_to)}</p>`));
+    const flat = {}; P297_G.forEach(k => { flat[k] = (cg[k] || {}).a; });
+    const rows = P297_G.filter(k => cg[k]).map(k => { const gk = cg[k], s = p297Pct(gk.a, c.cur);
+      return `<tr>${p271Td(`<span style="color:${P297_C[k]};">■</span> ${esc(t('pm_' + k))}`, true)}${p271Td(p271Num(gk.a, 2))}${p271Td(`${s.toFixed(1)}% ${p297Pts(s - p297Pct(gk.p, c.prev))}`)}${p271Td(p297Chg(gk.a, gk.p))}</tr>`; }).join('');
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${esc(t('pm_all'))}</b> RM <b>${p271Num(c.cur, 2)}</b> · ${esc(t('pm_chg'))} ${p297Chg(c.cur, c.prev)}</div>${p297Bar(flat, c.cur)}
+      ${p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('pm_share'))) + p271Th(esc(t('pm_chg'))), rows)}</div>`));
+    const st = (Array.isArray(r.stores) ? r.stores : []).slice();
+    if(!st.length){ box.appendChild(p271Empty(t('pm_none'))); return; }
+    st.sort((a, b) => sort === 'cash' ? Math.abs(cashMove(b)) - Math.abs(cashMove(a)) : (Number(b.cur) || 0) - (Number(a.cur) || 0));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;">${esc(t('pm_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th('RM'), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    st.forEach(x => {
+      const g = x.g || {}, flat2 = {}; P297_G.forEach(k => { flat2[k] = (g[k] || {}).a; });
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.o)}</b>${p297Bar(flat2, x.cur)}
+        <div class="hint" style="margin:0;">${shareLine(g, x.cur, x.prev)}</div>`, true)}${p271Td(`${p271Num(x.cur, 2)}<div class="hint" style="margin:0;">${p297Chg(x.cur, x.prev)}</div>`)}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { br = x.o; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('pm_back'))}</button>`);
+    b.onclick = () => { br = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    const s = (Array.isArray(r.stores) ? r.stores : []).find(x => x.o === r.branch) || {};
+    box.appendChild(el(`<p style="margin:0 0 6px;"><b>${esc(r.branch || '')}</b> RM <b>${p271Num(s.cur, 2)}</b> · ${esc(t('pm_chg'))} ${p297Chg(s.cur, s.prev)}</p>`));
+    if(s.g) box.appendChild(el(`<div class="hint" style="margin:0 0 8px;">${shareLine(s.g, s.cur, s.prev)}</div>`));
+    const wk = Array.isArray(r.weeks) ? r.weeks : [];
+    if(wk.length){
+      box.appendChild(el(`<p class="hint" style="margin:0 0 4px;"><b>${esc(t('pm_weeks'))}</b></p>`));
+      const trs = wk.slice().reverse().map(w => { const g = w.g || {}, tot = P297_G.reduce((a, k) => a + (Number(g[k]) || 0), 0);
+        const parts = P297_G.filter(k => p297Pct(g[k], tot) >= 0.5).map(k => `<span style="white-space:nowrap;"><span style="color:${P297_C[k]};">■</span> ${esc(t('pm_' + k))} ${p297Pct(g[k], tot).toFixed(0)}%</span>`).join(' · ');
+        return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`${range(w.wk, w.to)}${p297Bar(g, tot)}<div class="hint" style="margin:0;">${parts}</div>`, true)}${p271Td(p271Num(tot, 2))}</tr>`; }).join('');
+      box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM'), trs)));
+    }
+    const ls = Array.isArray(r.lines) ? r.lines : [];
+    if(!ls.length){ box.appendChild(p271Empty(t('pm_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;"><b>${esc(t('pm_lines'))}</b></p>`));
+    const trs = ls.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<span style="color:${P297_C[x.g] || '#757575'};">■</span> ${esc(t('pm_' + x.g))}${x.l ? ' · <b>' + esc(x.l) + '</b>' : ''}
+      ${Number(x.n) ? `<div class="hint" style="margin:0;">${p271Num(x.n)} ${esc(t('pm_pay'))}</div>` : ''}`, true)}${p271Td(Number(x.a) ? p271Num(x.a, 2) : '–')}${p271Td(Number(x.p) ? p271Num(x.p, 2) : '–')}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(esc(t('pm_now'))) + p271Th(esc(t('pm_before'))), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('payment_mix', {p_branch: br || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!br){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_pmix'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
