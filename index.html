@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-12.392';
+const APP_BUILD = '2026-12-12.393';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19270,6 +19270,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_supp', 'truck', 'c-purple', () => openSupplierScore()));   // patch 290: HQ only (cost is private)
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
+  if(adm) stock.push(T('d_sprice', 'grid', 'c-blue', () => openStorePrices()));   // patch 295: HQ only (all stores)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm) stock.push(T('d_cost', 'truck', 'c-teal', () => openCostCompare()));   // patch 281: HQ only (cost is private)
@@ -20629,6 +20630,87 @@ function openCashierActions(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_cact'), body);
+  load();
+}
+
+/* patch 295 (12 Dec 2026): 门店售价 Store prices (Stock tile d_sprice, HQ only - all stores).
+   The same item sold at different prices in different stores, last 14 days of POS. Each store price matched to
+   the price list (price 1 / 2 / 3); "same" = price 1 equals price 2; "other" = discount or not in the list.
+   Tap an item for every store. Read-only: it changes no price. */
+const P295_I18N = {
+  zh:{d_sprice:'门店售价', sp5_hint:'最近 14 天，同一个商品在不同门店卖不同价钱。每间店的价钱对到价目表的价钱 1 / 2 / 3。这里只看，不会改价钱。', sp5_lvl:'每间店用哪一个价钱', sp5_p1:'价钱 1', sp5_p2:'价钱 2', sp5_p3:'价钱 3', sp5_same:'1 和 2 一样', sp5_other:'别的价钱', sp5_items:'个商品', sp5_diff:'个商品各店价钱不同', sp5_gap:'如果都卖最高价，会多收', sp5_gap_note:'（只是比较，不是亏损）', sp5_tap:'点一个商品看每间店。', sp5_back:'← 返回', sp5_none:'没有资料。', sp5_sold:'卖了', sp5_days:'天', sp5_list:'价目表', sp5_daylo:'每天最低', sp5_dayhi:'最高', sp5_by_sales:'卖得最多', sp5_by_gap:'差最多', sp5_stores:'间店', sp5_gapcol:'差额 RM'},
+  en:{d_sprice:'Store prices', sp5_hint:'Last 14 days: the same item sold at different prices in different stores. Each store price is matched to price 1 / 2 / 3 in the price list. View only, it changes no price.', sp5_lvl:'Which price each store uses', sp5_p1:'price 1', sp5_p2:'price 2', sp5_p3:'price 3', sp5_same:'1 and 2 the same', sp5_other:'other price', sp5_items:'items', sp5_diff:'items with different store prices', sp5_gap:'If all sold at the highest price, extra', sp5_gap_note:'(a comparison, not a loss)', sp5_tap:'Tap an item for every store.', sp5_back:'← Back', sp5_none:'No data.', sp5_sold:'sold', sp5_days:'days', sp5_list:'price list', sp5_daylo:'day low', sp5_dayhi:'high', sp5_by_sales:'most sales', sp5_by_gap:'biggest gap', sp5_stores:'stores', sp5_gapcol:'gap RM'},
+  ms:{d_sprice:'Harga kedai', sp5_hint:'14 hari lepas: barang yang sama dijual pada harga berbeza di kedai berbeza. Harga setiap kedai dipadankan dengan harga 1 / 2 / 3 dalam senarai harga. Lihat sahaja, tiada harga ditukar.', sp5_lvl:'Harga yang digunakan setiap kedai', sp5_p1:'harga 1', sp5_p2:'harga 2', sp5_p3:'harga 3', sp5_same:'1 dan 2 sama', sp5_other:'harga lain', sp5_items:'barang', sp5_diff:'barang dengan harga kedai berbeza', sp5_gap:'Jika semua jual pada harga tertinggi, lebih', sp5_gap_note:'(perbandingan, bukan rugi)', sp5_tap:'Tekan barang untuk setiap kedai.', sp5_back:'← Kembali', sp5_none:'Tiada data.', sp5_sold:'dijual', sp5_days:'hari', sp5_list:'senarai harga', sp5_daylo:'rendah sehari', sp5_dayhi:'tinggi', sp5_by_sales:'jualan tertinggi', sp5_by_gap:'beza terbesar', sp5_stores:'kedai', sp5_gapcol:'beza RM'}
+};
+Object.keys(P295_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P295_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P295_I18N[l][k]; }); });
+function p295Lvl(l){
+  return esc(t({p1: 'sp5_p1', p2: 'sp5_p2', p3: 'sp5_p3', same: 'sp5_same'}[l] || 'sp5_other'));
+}
+function openStorePrices(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let it = '', sort = 'sales', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sp5_hint'))}</p>`));
+  const ch = p271Chips(body, [['sales', t('sp5_by_sales')], ['gap', t('sp5_by_gap')]], sort, k => { sort = k; if(!it && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const range = r => `${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))}`;
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const c = r.totals || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${range(r)}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${p271Num(c.items_diff)}</b> ${esc(t('sp5_diff'))} · RM ${p271Num(c.sales_diff, 2)}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('sp5_gap'))}: RM <b>${p271Num(c.gap_rm, 2)}</b> ${esc(t('sp5_gap_note'))}</div></div>`));
+    const st = Array.isArray(r.stores) ? r.stores : [];
+    if(st.length){
+      box.appendChild(el(`<p class="hint" style="margin:0 0 4px;"><b>${esc(t('sp5_lvl'))}</b></p>`));
+      const trs = st.map(x => {
+        const parts = [['p1', x.p1], ['p2', x.p2], ['p3', x.p3], ['same', x.same], ['other', x.other]].filter(([, n]) => Number(n)).map(([l, n]) => `${p295Lvl(l)} ${p271Num(n)}`).join(' · ');
+        return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.o)}</b><div class="hint" style="margin:0;">${parts}</div>`, true)}${p271Td(p271Num(x.items))}${p271Td(Number(x.gap_rm) ? p271Num(x.gap_rm, 2) : '–')}</tr>`;
+      }).join('');
+      box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(esc(t('sp5_items'))) + p271Th('RM'), trs)));
+    }
+    const ls = (Array.isArray(r.items) ? r.items : []).slice();
+    ls.sort((a, b) => sort === 'gap' ? (Number(b.gap_rm) || 0) - (Number(a.gap_rm) || 0) : (Number(b.sales) || 0) - (Number(a.sales) || 0));
+    if(!ls.length){ box.appendChild(p271Empty(t('sp5_none'))); return; }
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;">${esc(t('sp5_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th('RM') + p271Th(esc(t('sp5_gapcol'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    ls.forEach(x => {
+      const gs = (Array.isArray(x.groups) ? x.groups : []).map(g => `RM ${p271Num(g.price, 2)} (${p295Lvl(g.level)}): ${esc(g.stores)}`).join('<br>');
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.name || x.code)}</b>
+        <div class="hint" style="margin:0;">${esc(x.code)} · ${esc(x.uom)}${x.book === 'FNB' ? ' · F&amp;B' : ''} · ${p271Num(x.stores)} ${esc(t('sp5_stores'))} · ${esc(t('sp5_sold'))} ${p271Num(x.qty)}</div>
+        <div class="hint" style="margin:0;">${gs}</div>`, true)}${p271Td(p271Num(x.sales, 2))}${p271Td(p271Num(x.gap_rm, 2))}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { it = x.key; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('sp5_back'))}</button>`);
+    b.onclick = () => { it = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    const p = r.list || {}, k = String(r.item || '').split('|');
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;"><b>${esc(r.name || k[1] || '')}</b> · ${esc(k[1] || '')} · ${esc(k[2] || '')} · ${range(r)}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">${esc(t('sp5_list'))}: ${esc(t('sp5_p1'))} RM ${p271Num(p.p1, 2)} · ${esc(t('sp5_p2'))} RM ${p271Num(p.p2, 2)} · ${esc(t('sp5_p3'))} RM ${p271Num(p.p3, 2)}</div>`));
+    const rs = Array.isArray(r.rows) ? r.rows : [];
+    if(!rs.length){ box.appendChild(p271Empty(t('sp5_none'))); return; }
+    const trs = rs.map(x => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.o)}</b> · ${p295Lvl(x.level)}
+      <div class="hint" style="margin:0;">${esc(t('sp5_sold'))} ${p271Num(x.qty)} · RM ${p271Num(x.sales, 2)} · ${p271Num(x.days)} ${esc(t('sp5_days'))}</div>
+      ${Number(x.day_lo) !== Number(x.day_hi) ? `<div class="hint" style="margin:0;">${esc(t('sp5_daylo'))} RM ${p271Num(x.day_lo, 2)} · ${esc(t('sp5_dayhi'))} RM ${p271Num(x.day_hi, 2)}</div>` : ''}`, true)}${p271Td(`<b>${p271Num(x.price, 2)}</b>`)}</tr>`).join('');
+    box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM'), trs)));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('store_prices', {p_item: it || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!it){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_sprice'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
