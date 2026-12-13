@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-12.397';
+const APP_BUILD = '2026-12-13.398';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19273,6 +19273,8 @@ function appsDataGroups(){
   stock.push(T('d_watch', 'bell', 'c-amber', () => openWatchItems(), {count: p278Get().length}));   // patch 278: everyone, list kept on this phone
   if(adm) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(null)));   // patch 284: same access as ABC
   else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_stop', 'alert', 'c-red', () => openStoppedSelling(mb)));
+  if(adm) stock.push(T('d_rgap', 'grid', 'c-amber', () => openRangeGaps(null)));   // patch 300: same access as Stopped selling
+  else if(isManager() && /^BR/.test(mb) && !(S.settings && S.settings.storeSalesManagers === 'no')) stock.push(T('d_rgap', 'grid', 'c-amber', () => openRangeGaps(mb)));
   if(adm) stock.push(T('d_xfer', 'swap', 'c-teal', () => openTransferSuggest()));   // patch 285: HQ only (cost is private)
   if(adm) stock.push(T('d_neg', 'alert', 'c-orange', () => openNegativeStock()));   // patch 288: HQ only (cost is private)
   if(adm) stock.push(T('d_cover', 'clock', 'c-blue', () => openStockCover()));   // patch 289: HQ only (cost is private)
@@ -21019,6 +21021,84 @@ function openBusyHours(){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_busy'), body);
+  load();
+}
+/* ---------- patch 300 (13 Dec 2026): Data page round 25 (owner "do the next round"): 铺货缺口 Range gaps.
+   Items most RETAIL stores sell that one store has not sold once in 56 days (public.range_gaps). View only.
+   Access as Stopped selling: HQ all or one store; manager own store; staff none. ---------- */
+const P300_I18N = {
+  zh:{d_rgap:'铺货缺口', rng_hint:'大部分分店都在卖、这间店 8 个星期一件都没卖的货。可能没进货，或者放在客人找不到的地方。', rng_n:'种货', rng_est:'别店中位数每星期', rng_estsum:'如果卖得像别店（估计）', rng_week:'星期', rng_in:'间店有卖', rng_of:'/', rng_best:'卖最好', rng_book:'账上库存', rng_onbook:'账上有货却没卖：看架子、仓库、条码', rng_nobook:'账上没有：考虑叫货', rng_sup:'供应商', rng_none:'没有这样的货。很好！', rng_note:'估计：每间店客人不一样，不一定卖得到这么多。', rng_blind:'盲盘店，不显示账上数', rng_to:'POS 资料', rng_top:'只列出最多的', rng_units:'件', rng_skip:'整组都没卖（没算在上面，可能没有执照或不卖这类货）', rng_items:'种', rng_stores:'分店', rng_notin:'这间店不在比较里（F&B 店，或 POS 资料还没到最后一天）。'},
+  en:{d_rgap:'Range gaps', rng_hint:'Items most stores sell that this store has not sold once in 8 weeks. Maybe never ordered, or kept where customers cannot find it.', rng_n:'items', rng_est:'other stores (median) a week', rng_estsum:'If it sold like other stores (estimate)', rng_week:'week', rng_in:'stores sell it', rng_of:'/', rng_best:'best', rng_book:'book qty', rng_onbook:'on the book but not selling: check shelf, back room, barcode', rng_nobook:'none on the book: think about ordering', rng_sup:'supplier', rng_none:'No such items. Good!', rng_note:'Estimate: customers differ by store, so it may not sell this much.', rng_blind:'blind-count store, book qty hidden', rng_to:'POS data', rng_top:'Showing the biggest', rng_units:'units', rng_skip:'Whole group not sold (not counted above; maybe no licence or not carried)', rng_items:'items', rng_stores:'stores', rng_notin:'This store is not in the comparison (F&B outlet, or its POS data is not loaded to the last day).'},
+  ms:{d_rgap:'Jurang rangkaian', rng_hint:'Barang yang dijual kebanyakan kedai tetapi kedai ini tidak jual langsung dalam 8 minggu. Mungkin tidak dipesan, atau diletak di tempat pelanggan tidak nampak.', rng_n:'barang', rng_est:'kedai lain (median) seminggu', rng_estsum:'Jika laku seperti kedai lain (anggaran)', rng_week:'minggu', rng_in:'kedai jual', rng_of:'/', rng_best:'terbaik', rng_book:'stok buku', rng_onbook:'ada dalam buku tetapi tidak dijual: semak rak, stor, kod bar', rng_nobook:'tiada dalam buku: fikir untuk pesan', rng_sup:'pembekal', rng_none:'Tiada barang begini. Bagus!', rng_note:'Anggaran: pelanggan berbeza ikut kedai, jadi mungkin tidak laku sebanyak ini.', rng_blind:'kedai kiraan buta, stok buku disorok', rng_to:'Data POS', rng_top:'Hanya yang terbesar', rng_units:'unit', rng_skip:'Seluruh kumpulan tidak dijual (tidak dikira di atas; mungkin tiada lesen atau tidak dijual)', rng_items:'barang', rng_stores:'kedai', rng_notin:'Kedai ini tiada dalam perbandingan (kedai F&B, atau data POS belum sampai hari terakhir).'}
+};
+Object.keys(P300_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P300_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P300_I18N[l][k]; }); });
+function openRangeGaps(branch){
+  const adm = isAdmin(), body = el('<div></div>'), box = el('<div></div>');
+  let br = String(branch || '').toUpperCase(), mn = 7, dd = null;
+  if(adm){   // HQ: all stores together, or one store (same picker as Stopped selling)
+    const sel = el(`<label class="hint" style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">${esc(t('hl_store'))} <select style="flex:1;"></select></label>`);
+    dd = sel.querySelector('select');
+    const fillDd = list => { dd.innerHTML = `<option value="">${esc(t('abc_all'))}</option>` + list.map(b => `<option${b === br ? ' selected' : ''}>${esc(b)}</option>`).join(''); };
+    const stores = p271Stores(); fillDd(stores);
+    if(stores.length < 5) rpc('basket_by_hour', {p_branch: null, p_days: 28}).then(r => {
+      const more = ((r && r.stores) || []).map(x => String(x.b || '').toUpperCase()).filter(b => /^BR\d+$/.test(b));
+      fillDd([...new Set(stores.concat(more))].sort());
+    }).catch(() => {});
+    dd.onchange = e => { br = e.target.value; load(); };
+    body.appendChild(sel);
+  }
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('rng_hint'))}</p>`));
+  p271Chips(body, [[7, '7+ ' + t('rng_stores')], [9, '9+ ' + t('rng_stores')]], mn, k => { mn = k; load(); });
+  body.appendChild(box);
+  const paint = r => {
+    box.innerHTML = '';
+    if(r.not_in){ box.appendChild(p271Empty(t('rng_notin'))); return; }
+    const c = r.totals || {}, it = Array.isArray(r.items) ? r.items : [], sk = Array.isArray(r.skip_groups) ? r.skip_groups : [];
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(r.branch || t('abc_all'))} · ${esc(t('rng_to'))} ${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))} · ${p271Num(r.stores)} ${esc(t('rng_stores'))}</p>`));
+    if(!it.length && !sk.length){ box.appendChild(p271Empty(t('rng_none'))); return; }
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div><b>${p271Num(c.n)}</b> ${esc(t('rng_n'))} · ${esc(t('rng_estsum'))}: <b>RM ${p271Num(c.est_week, 2)}</b> / ${esc(t('rng_week'))}</div>
+      ${Number(c.on_book) > 0 ? `<div class="hint" style="margin:2px 0 0;">${p271Num(c.on_book)} ${esc(t('rng_onbook'))}</div>` : ''}
+      <div class="hint" style="margin:2px 0 0;">${esc(t('rng_note'))}</div></div>`));
+    const bs = Array.isArray(r.by_store) ? r.by_store : [];
+    if(adm && !r.branch && bs.length){   // tap a store to see only that store
+      const row = el('<div style="display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px;"></div>');
+      bs.forEach(s => {
+        const b = el(`<button class="btn small">${esc(s.o)} · ${p271Num(s.n)} · RM ${p271Num(s.est_week)}</button>`);
+        b.onclick = () => { br = s.o; if(dd) dd.value = br; load(); };
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    }
+    if(Number(c.n) > it.length) box.appendChild(el(`<p class="hint" style="margin:0 0 4px;">${esc(t('rng_top'))} ${p271Num(it.length)} / ${p271Num(c.n)}</p>`));
+    if(it.length){
+      const head = p271Th('', true) + p271Th(esc(t('rng_in'))) + p271Th('RM / ' + esc(t('rng_week')));
+      const trs = it.map(x => {
+        const book = x.blind ? esc(t('rng_blind')) : (x.book == null ? esc(t('rng_nobook')) : `${esc(t('rng_book'))} ${p271Num(x.book)} → ${esc(Number(x.book) > 0 ? t('rng_onbook') : t('rng_nobook'))}`);
+        const warn = !x.blind && Number(x.book) > 0;
+        return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b>
+          <div class="hint" style="margin:0;">${r.branch ? '' : esc(x.o) + ' · '}${esc(x.code)} · ${p271Num(x.q_week, 1)} ${esc(t('rng_units'))}/${esc(t('rng_week'))}</div>
+          <div class="hint" style="margin:0;">${esc(t('rng_best'))}: ${esc(x.best || '')} RM ${p271Num(x.best_week, 2)}/${esc(t('rng_week'))}</div>
+          <div class="hint" style="margin:0;${warn ? ' color:#C0392B;' : ''}">${book}</div>
+          ${x.supplier ? `<div class="hint" style="margin:0;">${esc(t('rng_sup'))} ${esc(x.supplier)}</div>` : ''}`, true)}${p271Td(p271Num(x.n) + esc(t('rng_of')) + p271Num(r.stores))}${p271Td('<b>' + p271Num(x.est_week, 2) + '</b>')}</tr>`;
+      }).join('');
+      box.appendChild(el(p271Tbl(head, trs)));
+    }
+    if(sk.length){
+      box.appendChild(el(`<p class="hint" style="margin:10px 0 4px;"><b>${esc(t('rng_skip'))}</b></p>`));
+      box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(esc(t('rng_items'))) + p271Th('RM / ' + esc(t('rng_week'))),
+        sk.map(g => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`${r.branch ? '' : esc(g.o) + ' · '}${esc(g.name || g.gp || '')}`, true)}${p271Td(p271Num(g.n))}${p271Td(p271Num(g.est_week, 2))}</tr>`).join(''))));
+    }
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('range_gaps', {p_branch: br || null, p_min: mn}).then(r => {
+      if(seq !== S.p271Seq) return;
+      paint(r || {});
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_rgap') + (!adm && br ? ' · ' + br : ''), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
