@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-13.400';
+const APP_BUILD = '2026-12-13.401';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19284,6 +19284,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_sprice', 'grid', 'c-blue', () => openStorePrices()));   // patch 295: HQ only (all stores)
+  if(adm) stock.push(T('d_ihist', 'chart', 'c-purple', () => openItemHistory()));   // patch 303: HQ only (cost)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm) stock.push(T('d_cost', 'truck', 'c-teal', () => openCostCompare()));   // patch 281: HQ only (cost is private)
@@ -21268,6 +21269,90 @@ function openMonthForecast(){
   };
   openSheet(t('d_mfc'), body);
   load();
+}
+/* patch 303 (13 Dec 2026): 单品追踪 Item history (Stock tile d_ihist, HQ only - cost is private).
+   Search one item; see its last 12 weeks (all stores), each store's 28 days vs 28 before with book and days left,
+   stock in other places, selling price vs average cost, and the last 8 purchase invoices.
+   Read-only: server patch303_item_history.sql (public.item_history). */
+const P303_I18N = {
+  zh:{d_ihist:'单品追踪', ih_ph:'货号、条码或名字', ih_go:'找', ih_hint:'找一个货品：看 12 个星期卖多少、每间店的库存够几天、进价和最近的进货单。', ih_pick:'找到几个，点一个：', ih_none:'找不到这个货品。', ih_back:'← 返回', ih_price:'售价', ih_cost:'平均进价', ih_margin:'毛利', ih_sold_at:'28 天平均卖', ih_28:'最近 28 天', ih_vs:'比前 28 天', ih_weeks:'12 个星期（全部门店）', ih_wk_st:'{n} 间店', ih_stores:'每间店', ih_store:'店', ih_qty28:'28 天卖', ih_book:'账面库存', ih_days:'够几天', ih_nobook:'没账', ih_below:'低于 0', ih_low:'快没了', ih_much:'太多', ih_never:'没卖', ih_other:'其他地方（HQ / 仓 / 没开的店）账面：{n}', ih_buys:'最近进货单', ih_unit:'每{u}', ih_foc:'送 {n}', ih_nobuy:'400 天内没有进货单。', ih_gap:'{n} 天没卖', ih_note:'库存是 AutoCount 账面数，不是点数。数量用最小单位（{u}）。'},
+  en:{d_ihist:'Item history', ih_ph:'Code, barcode or name', ih_go:'Find', ih_hint:'Find one item: 12 weeks of sales, how many days each store\'s stock lasts, cost and the last purchase invoices.', ih_pick:'Found a few, tap one:', ih_none:'No item found.', ih_back:'← Back', ih_price:'Price', ih_cost:'Avg cost', ih_margin:'Margin', ih_sold_at:'28-day avg sold at', ih_28:'Last 28 days', ih_vs:'vs 28 days before', ih_weeks:'12 weeks (all stores)', ih_wk_st:'{n} stores', ih_stores:'Each store', ih_store:'Store', ih_qty28:'Sold 28 d', ih_book:'Book stock', ih_days:'Days left', ih_nobook:'no book', ih_below:'below 0', ih_low:'running out', ih_much:'too much', ih_never:'no sale', ih_other:'Other places (HQ / store room / closed stores) book: {n}', ih_buys:'Last purchase invoices', ih_unit:'per {u}', ih_foc:'free {n}', ih_nobuy:'No purchase invoice in 400 days.', ih_gap:'{n} days no sale', ih_note:'Stock is the AutoCount book, not a count. Quantities in the smallest unit ({u}).'},
+  ms:{d_ihist:'Sejarah item', ih_ph:'Kod, kod bar atau nama', ih_go:'Cari', ih_hint:'Cari satu item: jualan 12 minggu, stok setiap kedai cukup berapa hari, kos dan invois belian terakhir.', ih_pick:'Jumpa beberapa, tekan satu:', ih_none:'Item tidak dijumpai.', ih_back:'← Kembali', ih_price:'Harga', ih_cost:'Kos purata', ih_margin:'Margin', ih_sold_at:'Purata jual 28 hari', ih_28:'28 hari lepas', ih_vs:'banding 28 hari sebelum', ih_weeks:'12 minggu (semua kedai)', ih_wk_st:'{n} kedai', ih_stores:'Setiap kedai', ih_store:'Kedai', ih_qty28:'Jual 28 h', ih_book:'Stok buku', ih_days:'Cukup hari', ih_nobook:'tiada buku', ih_below:'bawah 0', ih_low:'hampir habis', ih_much:'terlalu banyak', ih_never:'tiada jualan', ih_other:'Tempat lain (HQ / stor / kedai tutup) buku: {n}', ih_buys:'Invois belian terakhir', ih_unit:'setiap {u}', ih_foc:'percuma {n}', ih_nobuy:'Tiada invois belian dalam 400 hari.', ih_gap:'{n} hari tiada jualan', ih_note:'Stok ialah buku AutoCount, bukan kiraan. Kuantiti dalam unit terkecil ({u}).'}
+};
+Object.keys(P303_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P303_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P303_I18N[l][k]; }); });
+function openItemHistory(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  const bar = el(`<form style="display:flex; gap:6px; margin-bottom:8px;"><input type="search" autocomplete="off" style="flex:1; min-width:0;" placeholder="${esc(t('ih_ph'))}"><button class="btn" type="submit">${esc(t('ih_go'))}</button></form>`);
+  const inp = bar.querySelector('input');
+  let hits = null;
+  bar.onsubmit = e => { e.preventDefault(); hits = null; load(inp.value.trim()); };
+  body.appendChild(bar); body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('ih_hint'))}</p>`)); body.appendChild(box);
+  const fill = (k, o) => String(t(k)).replace(/\{(\w+)\}/g, (m, x) => o[x] != null ? o[x] : m);
+  const red = s => `<span style="color:#C62828;">${s}</span>`, amber = s => `<span style="color:#B26A00;">${s}</span>`;
+  const paintHits = list => {
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('ih_pick'))}</p>`));
+    list.forEach(h => {
+      const b = el(`<button class="btn small" style="display:block; width:100%; text-align:left; margin:0 0 6px;"><b>${esc(h.name || h.code)}</b> <span class="hint" style="margin:0;">${esc(h.code)} · ${esc(h.uom || '')}</span></button>`);
+      b.onclick = () => load(h.code);
+      box.appendChild(b);
+    });
+  };
+  const paintItem = r => {
+    if(hits){ const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('ih_back'))}</button>`); b.onclick = () => { box.innerHTML = ''; paintHits(hits); }; box.appendChild(b); }
+    const it = r.item || {}, u = it.uom || '', tt = r.tot || {};
+    const pr = (Array.isArray(r.prices) ? r.prices : []).map(p => `${esc(p.uom)} RM ${p271Num(p.p1, 2)}${p.p2 != null && Number(p.p2) !== Number(p.p1) ? ' / ' + p271Num(p.p2, 2) : ''}`).join(' · ');
+    const soldAt = Number(tt.q28) > 0 ? Number(tt.r28) / Number(tt.q28) : null, ac = r.avg_cost == null ? null : Number(r.avg_cost);
+    const mg = soldAt && ac != null ? (soldAt - ac) / soldAt * 100 : null;
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div style="font-weight:700;">${esc(it.name || it.code || '')}</div>
+      <div class="hint" style="margin:0;">${esc(it.code || '')} · ${esc(t('ih_price'))} ${pr || '–'}</div>
+      <div class="hint" style="margin:0;">${esc(t('ih_cost'))} ${ac == null ? '–' : 'RM ' + p271Num(ac, 2)} · ${esc(t('ih_sold_at'))} ${soldAt == null ? '–' : 'RM ' + p271Num(soldAt, 2)} · ${esc(t('ih_margin'))} ${mg == null ? '–' : (mg < 0 ? red(mg.toFixed(1) + '%') : mg.toFixed(1) + '%')}</div>
+      <div style="margin:4px 0 0;">${esc(t('ih_28'))}: <b>${p271Num(tt.q28, 0)}</b> ${esc(u)} · RM <b>${p271Num(tt.r28, 0)}</b> · ${esc(t('ih_vs'))} ${p302Pct(Number(tt.rp) > 0 ? (Number(tt.r28) / Number(tt.rp) - 1) * 100 : null)}</div></div>`));
+    const wk = Array.isArray(r.weeks) ? r.weeks : [];
+    const mx = Math.max(1, ...wk.map(w => Number(w.qb) || 0));
+    box.appendChild(el(`<p style="margin:8px 0 4px; font-weight:700;">${esc(t('ih_weeks'))}</p>`));
+    box.appendChild(el(`<div>${wk.map(w => `<div style="display:flex; align-items:center; gap:6px; margin:0 0 3px; font-size:12px;">
+      <span style="width:44px; flex:none;">${esc(dayRepDate(w.d0))}</span>
+      <span style="flex:1; min-width:0; background:var(--border,#EEE); border-radius:4px; height:12px;"><span style="display:block; height:12px; border-radius:4px; background:#26A69A; width:${(Number(w.qb) || 0) / mx * 100}%;"></span></span>
+      <span style="width:118px; flex:none; text-align:right;">${p271Num(w.qb, 0)} · RM ${p271Num(w.rm, 0)}<br><span class="hint" style="margin:0;">${esc(fill('ih_wk_st', {n: w.st || 0}))}${w.unit != null ? ' · @' + p271Num(w.unit, 2) : ''}</span></span></div>`).join('')}</div>`));
+    const st = Array.isArray(r.stores) ? r.stores : [];
+    box.appendChild(el(`<p style="margin:10px 0 4px; font-weight:700;">${esc(t('ih_stores'))}</p>`));
+    const trs = st.map(s => {
+      const book = s.book == null ? 0 : Number(s.book);   // no AutoCount row = 0 (zero rows are not stored)
+      const bk = book < 0 ? red('<b>' + p271Num(book, 0) + '</b>') : p271Num(book, 0);
+      let dy = '–';
+      if(book < 0) dy = red(esc(t('ih_below')));
+      else if(Number(s.q28) <= 0) dy = book > 0 ? amber(esc(t('ih_never'))) : '–';
+      else { const d = book / (Number(s.q28) / 28); dy = d < 7 ? red(p271Num(d, 0) + ' · ' + esc(t('ih_low'))) : d > 90 ? amber(p271Num(d, 0) + ' · ' + esc(t('ih_much'))) : p271Num(d, 0); }
+      const gap = s.ls && r.ld ? Math.round((new Date(r.ld + 'T00:00:00') - new Date(s.ls + 'T00:00:00')) / 864e5) : 0;
+      const lsTxt = s.ls ? (gap >= 3 && Number(s.book || 0) > 0 ? red(esc(dayRepDate(s.ls)) + ' · ' + esc(fill('ih_gap', {n: gap}))) : esc(dayRepDate(s.ls))) : '';
+      const chg = Number(s.qp) > 0 ? ' ' + p302Pct((Number(s.q28) / Number(s.qp) - 1) * 100) : '';
+      return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td('<b>' + esc(s.o) + '</b>' + (lsTxt ? `<div class="hint" style="margin:0;">${lsTxt}</div>` : ''), true)}${p271Td(p271Num(s.q28, 0) + chg)}${p271Td(bk)}${p271Td(dy)}</tr>`;
+    }).join('');
+    box.appendChild(el(p271Tbl(p271Th(esc(t('ih_store')), true) + p271Th(esc(t('ih_qty28'))) + p271Th(esc(t('ih_book'))) + p271Th(esc(t('ih_days'))), trs)));
+    if(r.other_book != null) box.appendChild(el(`<p class="hint" style="margin:4px 0 0;">${esc(fill('ih_other', {n: p271Num(r.other_book, 0)}))}</p>`));
+    box.appendChild(el(`<p style="margin:10px 0 4px; font-weight:700;">${esc(t('ih_buys'))}</p>`));
+    const by = Array.isArray(r.buys) ? r.buys : [];
+    if(!by.length) box.appendChild(el(`<p class="hint">${esc(t('ih_nobuy'))}</p>`));
+    else box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM'), by.map(b => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(dayRepDate(b.d))}</b> · ${esc(String(b.sup || '').trim())}<div class="hint" style="margin:0;">${esc(b.doc || '')} · ${p271Num(b.qb, 0)} ${esc(u)}${Number(b.foc) > 0 ? ' · ' + esc(fill('ih_foc', {n: p271Num(b.foc, 0)})) : ''}</div>`, true)}${p271Td(`${p271Num(b.rm, 2)}<div class="hint" style="margin:0;">${b.unit == null ? '' : esc(fill('ih_unit', {u})) + ' ' + p271Num(b.unit, 2)}</div>`)}</tr>`).join(''))));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(fill('ih_note', {u}))}</p>`));
+  };
+  const load = q => {
+    if(!q || q.length < 2) return;
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('item_history', {p_q: q}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(r.item){ paintItem(r); return; }
+      const h = Array.isArray(r.hits) ? r.hits : [];
+      if(!h.length){ box.appendChild(p271Empty(t('ih_none'))); return; }
+      hits = h; paintHits(h);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_ihist'), body);
+  setTimeout(() => { try{ inp.focus(); }catch(e){} }, 200);
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
    Owner: "in app how to check a list of invoices by month and supplier for goods received".
