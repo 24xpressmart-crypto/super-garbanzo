@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-13.402';
+const APP_BUILD = '2026-12-13.403';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19317,6 +19317,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_sprice', 'grid', 'c-blue', () => openStorePrices()));   // patch 295: HQ only (all stores)
   if(adm) stock.push(T('d_ihist', 'chart', 'c-purple', () => openItemHistory()));   // patch 303: HQ only (cost)
+  if(adm) stock.push(T('d_xrisk', 'clock', 'c-red', () => openExpiryRisk()));   // patch 304: HQ only (cost)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm) stock.push(T('d_cost', 'truck', 'c-teal', () => openCostCompare()));   // patch 281: HQ only (cost is private)
@@ -21385,6 +21386,68 @@ function openItemHistory(){
   };
   openSheet(t('d_ihist'), body);
   setTimeout(() => { try{ inp.focus(); }catch(e){} }, 200);
+}
+/* patch 304 (13 Dec 2026): 临期风险 Expiry risk (Stock tile d_xrisk, HQ only - cost is private).
+   Longer-life goods (fresh categories have their own daily Fresh sheet): each lot from the goods-in note, with the
+   expiry the receiver keyed, the part of it still in book, and how much will not sell before that date at the
+   store's 28-day rate. Read-only: server patch304_expiry_risk.sql (public.expiry_risk). */
+const P304_I18N = {
+  zh:{d_xrisk:'临期风险', xr_hint:'有效期是收货时输入的。按每间店 28 天的卖速，算出到期前卖不完的数量和进价。', xr_days:'{n} 天内', xr_all:'全部门店', xr_soon:'到期前卖不完', xr_past:'已过期，账面还有', xr_lots:'{n} 批', xr_nocost:'{n} 批没有进价（只算数量）', xr_bad:'{n} 批的有效期早过收货日（输入错），没算进去', xr_store:'店', xr_rm_soon:'快到期 RM', xr_rm_past:'已过期 RM', xr_tap:'点一间店只看那间店。', xr_none:'没有风险。', xr_exp:'到期 {d}', xr_in:'还有 {n} 天', xr_ago:'过了 {n} 天', xr_left:'剩 {n}', xr_rate:'每天卖 {n}', xr_norate:'28 天没卖', xr_risk:'卖不完 {n}', xr_recv:'收货 {d} · {s}', xr_older:'前面还有旧货 {n}', xr_chk:'账面比卖的多很多，先点货', xr_note:'库存是 AutoCount 账面数，不是点数。账面先算给最新的批次，最旧的先卖；过期的批次不会再卖。数量用最小单位。'},
+  en:{d_xrisk:'Expiry risk', xr_hint:'Expiry dates are the ones keyed at goods-in. At each store\'s 28-day selling speed: how much will not sell before its date, at cost.', xr_days:'Next {n} days', xr_all:'All stores', xr_soon:'Will not sell before expiry', xr_past:'Past expiry, still in book', xr_lots:'{n} lots', xr_nocost:'{n} lots have no cost (qty only)', xr_bad:'{n} lots have an expiry before the day received (keyed wrong), left out', xr_store:'Store', xr_rm_soon:'Soon RM', xr_rm_past:'Past RM', xr_tap:'Tap a store to see only that store.', xr_none:'No risk found.', xr_exp:'Exp {d}', xr_in:'in {n} days', xr_ago:'{n} days ago', xr_left:'left {n}', xr_rate:'sells {n}/day', xr_norate:'no sale in 28 days', xr_risk:'won\'t sell {n}', xr_recv:'received {d} · {s}', xr_older:'older stock ahead {n}', xr_chk:'book far above sales - count first', xr_note:'Stock is the AutoCount book, not a count. The book is given to the newest lots first and the oldest sells first; expired lots do not sell. Quantities in the smallest unit.'},
+  ms:{d_xrisk:'Risiko luput', xr_hint:'Tarikh luput ialah yang dimasukkan semasa terima barang. Ikut kelajuan jualan 28 hari setiap kedai: berapa tidak terjual sebelum tarikhnya, pada kos.', xr_days:'{n} hari akan datang', xr_all:'Semua kedai', xr_soon:'Tidak terjual sebelum luput', xr_past:'Sudah luput, masih dalam buku', xr_lots:'{n} lot', xr_nocost:'{n} lot tiada kos (kuantiti sahaja)', xr_bad:'{n} lot tarikh luput sebelum hari terima (salah masuk), tidak dikira', xr_store:'Kedai', xr_rm_soon:'Hampir RM', xr_rm_past:'Luput RM', xr_tap:'Tekan kedai untuk lihat kedai itu sahaja.', xr_none:'Tiada risiko.', xr_exp:'Luput {d}', xr_in:'lagi {n} hari', xr_ago:'{n} hari lepas', xr_left:'baki {n}', xr_rate:'jual {n}/hari', xr_norate:'tiada jualan 28 hari', xr_risk:'tak terjual {n}', xr_recv:'terima {d} · {s}', xr_older:'stok lama di depan {n}', xr_chk:'buku jauh lebih dari jualan - kira dulu', xr_note:'Stok ialah buku AutoCount, bukan kiraan. Buku diberi kepada lot terbaru dahulu dan yang paling lama dijual dahulu; lot luput tidak dijual. Kuantiti dalam unit terkecil.'}
+};
+Object.keys(P304_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P304_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P304_I18N[l][k]; }); });
+function openExpiryRisk(){
+  const body = el('<div></div>'), box = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  let days = 60, br = null;
+  const fill = (k, o) => String(t(k)).replace(/\{(\w+)\}/g, (m, x) => o[x] != null ? o[x] : m);
+  const red = s => `<span style="color:#C62828;">${s}</span>`, amber = s => `<span style="color:#B26A00;">${s}</span>`;
+  const rmTxt = v => v == null ? '–' : p271Num(v, 2);
+  const lotRow = x => {
+    const dl = Number(x.dl), rate = Number(x.rate) || 0, book = Number(x.book) || 0;
+    const when = dl > 0 ? fill('xr_in', {n: dl}) : fill('xr_ago', {n: -dl});
+    const exp = esc(fill('xr_exp', {d: dayRepDate(x.ex)})) + ' · ' + (dl <= 0 ? red(esc(when)) : dl <= 14 ? amber(esc(when)) : esc(when));
+    const chk = rate <= 0 ? book > 0 : book / rate > 90;
+    const line2 = [fill('xr_left', {n: p271Num(x.left, 0)}), rate > 0 ? fill('xr_rate', {n: p271Num(rate, 2)}) : t('xr_norate')].map(esc).join(' · ')
+      + (Number(x.ahead) > 0 && dl > 0 ? ' · ' + esc(fill('xr_older', {n: p271Num(x.ahead, 0)})) : '');
+    return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b><div class="hint" style="margin:0;">${esc(x.code)} · <b>${esc(x.o)}</b> · ${exp}</div><div class="hint" style="margin:0;">${line2}</div><div class="hint" style="margin:0;">${esc(fill('xr_recv', {d: dayRepDate(x.rd), s: x.sup || ''}))}</div>${chk ? `<div style="margin:2px 0 0;"><span class="pill warn">${esc(t('xr_chk'))}</span></div>` : ''}`, true)}${p271Td(`<b>${rmTxt(x.rm)}</b><div class="hint" style="margin:0;">${esc(fill('xr_risk', {n: p271Num(x.risk, 0)}))}</div>`)}</tr>`;
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('expiry_risk', {p_branch: br, p_days: days}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      const tt = r.tot || {}, st = Array.isArray(r.stores) ? r.stores : [], it = Array.isArray(r.items) ? r.items : [];
+      if(br){ const b = el(`<button class="btn small" style="margin:0 0 8px;">← ${esc(t('xr_all'))}</button>`); b.onclick = () => { br = null; load(); }; box.appendChild(b); }
+      box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+        <div class="hint" style="margin:0 0 4px;">${esc(dayRepDate(r.ld))}${br ? ' · <b>' + esc(br) + '</b>' : ''}</div>
+        <div>${esc(t('xr_soon'))}: <b>RM ${rmTxt(tt.soon_rm)}</b> <span class="hint" style="margin:0;">${esc(fill('xr_lots', {n: tt.soon_n || 0}))}</span></div>
+        <div>${esc(t('xr_past'))}: <b>${Number(tt.past_rm) > 0 ? red('RM ' + rmTxt(tt.past_rm)) : 'RM ' + rmTxt(tt.past_rm)}</b> <span class="hint" style="margin:0;">${esc(fill('xr_lots', {n: tt.past_n || 0}))}</span></div>
+        ${Number(tt.nocost_n) > 0 ? `<div class="hint" style="margin:2px 0 0;">${esc(fill('xr_nocost', {n: tt.nocost_n}))}</div>` : ''}
+        ${Number(tt.bad_dates) > 0 ? `<div class="hint" style="margin:2px 0 0;">${amber(esc(fill('xr_bad', {n: tt.bad_dates})))}</div>` : ''}</div>`));
+      if(!br && st.length > 1){
+        const trs = st.map((s, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td('<b>' + esc(s.o) + '</b>' + (Number(s.bad_dates) > 0 ? `<div class="hint" style="margin:0;">${amber('✕ ' + p271Num(s.bad_dates, 0))}</div>` : ''), true)}${p271Td(rmTxt(s.soon_rm) + `<div class="hint" style="margin:0;">${esc(fill('xr_lots', {n: s.soon_n || 0}))}</div>`)}${p271Td((Number(s.past_rm) > 0 ? red(rmTxt(s.past_rm)) : rmTxt(s.past_rm)) + `<div class="hint" style="margin:0;">${esc(fill('xr_lots', {n: s.past_n || 0}))}</div>`)}</tr>`).join('');
+        const tb = el(`<div>${p271Tbl(p271Th(esc(t('xr_store')), true) + p271Th(esc(t('xr_rm_soon'))) + p271Th(esc(t('xr_rm_past'))), trs)}<p class="hint" style="margin:4px 0 8px;">${esc(t('xr_tap'))}</p></div>`);
+        tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { br = st[Number(tr.getAttribute('data-i'))].o; load(); }; });
+        box.appendChild(tb);
+      }
+      if(!it.length){ box.appendChild(p271Empty(t('xr_none'))); return; }
+      const soon = it.filter(x => Number(x.dl) > 0), past = it.filter(x => Number(x.dl) <= 0);
+      [[soon, 'xr_soon'], [past, 'xr_past']].forEach(([list, k]) => {
+        if(!list.length) return;
+        box.appendChild(el(`<p style="margin:10px 0 4px; font-weight:700;">${esc(t(k))}</p>`));
+        box.appendChild(el(p271Tbl(p271Th('', true) + p271Th('RM'), list.map(lotRow).join(''))));
+      });
+      box.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(t('xr_note'))}</p>`));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  p271Chips(body, [[30, fill('xr_days', {n: 30})], [60, fill('xr_days', {n: 60})], [90, fill('xr_days', {n: 90})]], days, k => { days = k; load(); });
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('xr_hint'))}</p>`));
+  body.appendChild(box);
+  openSheet(t('d_xrisk'), body);
+  load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
    Owner: "in app how to check a list of invoices by month and supplier for goods received".
