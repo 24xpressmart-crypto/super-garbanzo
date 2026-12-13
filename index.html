@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-13.398';
+const APP_BUILD = '2026-12-13.399';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19257,6 +19257,7 @@ function appsDataGroups(){
   if(adm) sales.push(T('d_pmix', 'card', 'c-teal', () => openPaymentMix()));   // patch 297: HQ only (all stores)
   if(adm) sales.push(T('d_dpat', 'calendar', 'c-blue', () => openDayPattern()));   // patch 298: HQ only (all stores)
   if(adm) sales.push(T('d_busy', 'clock', 'c-purple', () => openBusyHours()));   // patch 299: HQ only (all stores)
+  if(adm) sales.push(T('d_staffh', 'users', 'c-green', () => openStaffHours()));   // patch 301: HQ only (names + hours)
   if(adm) sales.push(T('d_margin', 'card', 'c-green', () => openMargin()));   // patch 274: HQ only (cost is private)
   if(prepMyBranch()) sales.push(T('d_prep', 'calendar', 'c-orange', () => openPrepPlan(), {label: t('tile_prep'), kwKeys: ['tile_prep']}));
   if(sb){
@@ -21099,6 +21100,89 @@ function openRangeGaps(branch){
     }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
   };
   openSheet(t('d_rgap') + (!adm && br ? ' · ' + br : ''), body);
+  load();
+}
+/* patch 301 (13 Dec 2026): 人效 Sales per staff hour (Sales tile d_staffh, HQ only - names + hours).
+   Staff hours from App clock-in / clock-out (in followed by out at the same store within 16 h), runner punches left out;
+   goods sales from the POS hourly lines (E-PAY / reloads left out), last 28 days. Per store: RM per staff hour, hours,
+   missing punches, RM sold in hours when nobody was clocked in; tap a store for each hour and each person.
+   Read-only: server patch301_staff_hours.sql (public.staff_hours). */
+const P301_I18N = {
+  zh:{d_staffh:'人效', sph_hint:'每个员工钟头卖多少钱（只算货品，E-PAY / 充值不算）。工时来自 App 打卡，最近 28 天。', sph_all:'全部门店', sph_sales:'货品销售', sph_hrs:'员工工时', sph_rmh:'每工时卖', sph_nobody:'没人打卡时卖的', sph_missing:'漏打卡', sph_note:'漏打卡会让工时变少、每工时卖变多。红色的店先叫员工补打卡。', sph_by_rmh:'每工时最高', sph_by_low:'每工时最低', sph_by_nobody:'没人打卡最多', sph_tap:'点一间店看每个钟头和每个员工。', sph_back:'← 返回', sph_none:'没有资料。', sph_staff:'员工', sph_on:'平均在班', sph_hr:'钟头', sph_avg_rm:'平均每天卖', sph_days_nobody:'没人打卡的天', sph_hours:'每个钟头', sph_people:'每个员工', sph_days:'天', sph_shift:'每班', sph_only_miss:'只有漏打卡，没有完整的班：', sph_h:'小时', sph_of28:'/ 28 天'},
+  en:{d_staffh:'Sales per staff hour', sph_hint:'How much each staff hour sells (goods only; E-PAY / reloads left out). Hours come from App clock-in, last 28 days.', sph_all:'All stores', sph_sales:'Goods sales', sph_hrs:'Staff hours', sph_rmh:'RM per staff hour', sph_nobody:'Sold while nobody clocked in', sph_missing:'Missing punches', sph_note:'A missing punch makes hours too low and RM per hour too high. Stores in red: ask staff to fix their punches first.', sph_by_rmh:'highest RM/hour', sph_by_low:'lowest RM/hour', sph_by_nobody:'most sold with nobody in', sph_tap:'Tap a store for each hour and each person.', sph_back:'← Back', sph_none:'No data.', sph_staff:'staff', sph_on:'avg on duty', sph_hr:'Hour', sph_avg_rm:'avg RM a day', sph_days_nobody:'days nobody in', sph_hours:'Each hour', sph_people:'Each person', sph_days:'days', sph_shift:'per shift', sph_only_miss:'Only missing punches, no full shift:', sph_h:'h', sph_of28:'/ 28 days'},
+  ms:{d_staffh:'Jualan sejam staf', sph_hint:'Berapa jualan bagi setiap jam staf (barang sahaja; E-PAY / tambah nilai tidak dikira). Jam dari punch App, 28 hari lepas.', sph_all:'Semua kedai', sph_sales:'Jualan barang', sph_hrs:'Jam staf', sph_rmh:'RM sejam staf', sph_nobody:'Jualan masa tiada staf punch', sph_missing:'Punch tertinggal', sph_note:'Punch tertinggal buat jam terlalu rendah dan RM sejam terlalu tinggi. Kedai merah: minta staf betulkan punch dulu.', sph_by_rmh:'RM/jam tertinggi', sph_by_low:'RM/jam terendah', sph_by_nobody:'paling banyak tiada staf', sph_tap:'Tekan kedai untuk setiap jam dan setiap staf.', sph_back:'← Kembali', sph_none:'Tiada data.', sph_staff:'staf', sph_on:'purata bertugas', sph_hr:'Jam', sph_avg_rm:'purata RM sehari', sph_days_nobody:'hari tiada staf', sph_hours:'Setiap jam', sph_people:'Setiap staf', sph_days:'hari', sph_shift:'sesyif', sph_only_miss:'Hanya punch tertinggal, tiada syif penuh:', sph_h:'j', sph_of28:'/ 28 hari'}
+};
+Object.keys(P301_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P301_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P301_I18N[l][k]; }); });
+function openStaffHours(){
+  const body = el('<div></div>'), box = el('<div></div>');
+  let br = '', sort = 'rmh', last = null;
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sph_hint'))}</p>`));
+  const ch = p271Chips(body, [['rmh', t('sph_by_rmh')], ['low', t('sph_by_low')], ['nobody', t('sph_by_nobody')]], sort, k => { sort = k; if(!br && last){ box.innerHTML = ''; paintAll(last); } });
+  body.appendChild(box);
+  const range = r => `${esc(dayRepDate(r.from))} – ${esc(dayRepDate(r.to))}`;
+  const pct = (a, b) => Number(b) > 0 ? ' (' + Math.round(Number(a || 0) * 100 / Number(b)) + '%)' : '';
+  const bad = x => Number(x.sales) > 0 && Number(x.nostaff_rm || 0) / Number(x.sales) >= 0.1;
+  const paintAll = r => {
+    ch.row.style.display = '';
+    const tt = r.totals || {};
+    box.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('sph_all'))} · ${range(r)}</p>`));
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div>${esc(t('sph_rmh'))}: RM <b>${p271Num(tt.rm_h, 2)}</b></div>
+      <div class="hint" style="margin:0;">${esc(t('sph_sales'))} RM ${p271Num(tt.sales, 2)} · ${esc(t('sph_hrs'))} ${p271Num(tt.hrs, 1)}</div>
+      <div style="color:#C62828;">${esc(t('sph_nobody'))}: RM ${p271Num(tt.nostaff_rm, 2)}${pct(tt.nostaff_rm, tt.sales)} · ${esc(t('sph_missing'))}: ${p271Num(tt.missing, 0)}</div>
+      <p class="hint" style="margin:4px 0 0;">${esc(t('sph_note'))}</p></div>`));
+    const st = (Array.isArray(r.stores) ? r.stores : []).slice();
+    if(!st.length){ box.appendChild(p271Empty(t('sph_none'))); return; }
+    const v = x => x.rm_h == null ? -1 : Number(x.rm_h);
+    st.sort((a, b) => sort === 'low' ? v(a) - v(b) : sort === 'nobody' ? Number(b.nostaff_rm || 0) - Number(a.nostaff_rm || 0) : v(b) - v(a));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;">${esc(t('sph_tap'))}</p>`));
+    const tb = el(p271Tbl(p271Th('', true) + p271Th(esc(t('sph_rmh'))), ''));
+    const tbody = tb.querySelector('tbody') || tb;
+    st.forEach(x => {
+      const red = bad(x) ? ' style="color:#C62828; margin:0;"' : ' style="margin:0;"';
+      const tr = el(`<table><tr style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td(`<b>${esc(x.o)}</b> <span class="hint" style="margin:0;">${p271Num(x.staff, 0)} ${esc(t('sph_staff'))} · ${esc(t('sph_on'))} ${p271Num(x.avg_on, 2)}</span>
+        <div class="hint" style="margin:0;">RM ${p271Num(x.sales, 0)} · ${p271Num(x.hrs, 1)} ${esc(t('sph_h'))} · ${esc(t('sph_missing'))} ${p271Num(x.missing, 0)}</div>
+        <div class="hint"${red}>${esc(t('sph_nobody'))}: RM ${p271Num(x.nostaff_rm, 0)}${pct(x.nostaff_rm, x.sales)}</div>`, true)}${p271Td(x.rm_h == null ? '–' : `<b>${p271Num(x.rm_h, 2)}</b>`)}</tr></table>`).querySelector('tr');
+      tr.onclick = () => { br = x.o; load(); };
+      tbody.appendChild(tr);
+    });
+    box.appendChild(tb);
+  };
+  const paintOne = r => {
+    ch.row.style.display = 'none';
+    const b = el(`<button class="btn small" style="margin:0 0 8px;">${esc(t('sph_back'))}</button>`);
+    b.onclick = () => { br = ''; box.innerHTML = ''; if(last) paintAll(last); else load(); };
+    box.appendChild(b);
+    const s = (Array.isArray(r.stores) ? r.stores : []).find(x => x.o === r.branch) || {};
+    box.appendChild(el(`<p style="margin:0 0 2px;"><b>${esc(r.branch || '')}</b> · ${esc(t('sph_rmh'))} RM <b>${s.rm_h == null ? '–' : p271Num(s.rm_h, 2)}</b></p>`));
+    box.appendChild(el(`<div class="hint" style="margin:0 0 6px;">${range(r)} · RM ${p271Num(s.sales, 2)} · ${p271Num(s.hrs, 1)} ${esc(t('sph_h'))} · ${esc(t('sph_missing'))} ${p271Num(s.missing, 0)}<br><span style="color:#C62828;">${esc(t('sph_nobody'))}: RM ${p271Num(s.nostaff_rm, 2)}${pct(s.nostaff_rm, s.sales)}</span></div>`));
+    const hs = (Array.isArray(r.hours) ? r.hours : []).filter(h => Number(h.a) >= 1 || Number(h.on) >= 0.05).sort((a, b) => P299_H.indexOf(Number(a.hr)) - P299_H.indexOf(Number(b.hr)));
+    if(hs.length){
+      box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;"><b>${esc(t('sph_hours'))}</b></p>`));
+      const trs = hs.map(h => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(p299Hr(h.hr), true)}${p271Td(p271Num(h.on, 2))}${p271Td(p271Num(h.a, 2))}${p271Td(h.rm_h == null ? '–' : p271Num(h.rm_h, 0))}${p271Td(Number(h.nostaff) ? `<span style="color:#C62828;">${p271Num(h.nostaff, 0)}</span>` : '0')}</tr>`).join('');
+      box.appendChild(el(p271Tbl(p271Th(esc(t('sph_hr')), true) + p271Th(esc(t('sph_on'))) + p271Th(esc(t('sph_avg_rm'))) + p271Th(esc(t('sph_rmh'))) + p271Th(esc(t('sph_days_nobody'))), trs)));
+    }
+    const ps = Array.isArray(r.staff) ? r.staff : [];
+    if(ps.length){
+      box.appendChild(el(`<p class="hint" style="margin:8px 0 4px;"><b>${esc(t('sph_people'))}</b></p>`));
+      const trs = ps.map(p => `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(esc(p.nm || ''), true)}${p271Td(p271Num(p.days, 0))}${p271Td(p271Num(p.hrs, 1))}${p271Td(p271Num(p.avg, 1))}${p271Td(Number(p.missing) ? `<span style="color:#C62828;">${p271Num(p.missing, 0)}</span>` : '0')}</tr>`).join('');
+      box.appendChild(el(p271Tbl(p271Th(esc(t('sph_staff')), true) + p271Th(esc(t('sph_days'))) + p271Th(esc(t('sph_h'))) + p271Th(esc(t('sph_shift'))) + p271Th(esc(t('sph_missing'))), trs)));
+    }
+    const mo = Array.isArray(r.staff_miss_only) ? r.staff_miss_only : [];
+    if(mo.length) box.appendChild(el(`<p class="hint" style="margin:6px 0 0;">${esc(t('sph_only_miss'))} ${mo.map(m => `${esc(m.nm || '')} (${p271Num(m.missing, 0)})`).join(', ')}</p>`));
+    if(!hs.length && !ps.length) box.appendChild(p271Empty(t('sph_none')));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('staff_hours', {p_branch: br || null}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      if(!br){ last = r; paintAll(r); } else paintOne(r);
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  openSheet(t('d_staffh'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
