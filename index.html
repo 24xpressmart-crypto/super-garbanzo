@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-13.403';
+const APP_BUILD = '2026-12-14.404';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -1451,7 +1451,7 @@ const S = {
   settings:{businessName:'24 Xpress', lowStockDefault:5, geofenceRadius:300, lateGraceMin:10, nightStart:'23:00', nightEnd:'07:00', safetyIntervalMin:120, emergencyPhone:'', slaHighHours:4, slaMediumHours:24, slaLowHours:72, shiftTemplates:'早班 Morning=09:00-18:00\n中班 Afternoon=14:00-23:00\n夜班 Night=23:00-07:00'},
   stockDeviceFilter:'all', equipTab:'devices', faultFilter:'open', historyRange:'today', attnScope:'mine',
   stockSection:'snacks', kegFilter:'tapped', beerZoneFilter:'all', pickerBranch:null, staffBranchFilter:'all', lastGeoMsg:null, clockSub:'records', reportMonth:(function(){const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');})(), reportBranch:'all', reportData:null, reportLoading:false,
-  beerProducts:[], taps:[], kegs:[], kegLogs:[], memos:[], memoReads:[], memoSigns:[], vmSlots:[], vmVisits:[], vmTab:'today', vmDev:null, vmRange:7,
+  beerProducts:[], taps:[], kegs:[], kegLogs:[], memos:[], memoReads:[], memoSigns:[], onbTexts:[], onbDocs:[], onbSigns:[], vmSlots:[], vmVisits:[], vmTab:'today', vmDev:null, vmRange:7,
   skus:[], stockRequests:[], receiptReads:[], orderBranch:null, orderTab:'inbox',
   appQuestions:[], suppliers:[], receipts:[], grnChecks:[], grnMoves:[], floatRegs:[], refundLogs:[], cashHandovers:[], ccSubbed:false, supplierReqs:[], hqEscalations:[], srqAt:0, grnAmends:[], gcFilter:null, receiveBranch:null, stockOuts:[], onlineOrders:[], purchaseOrders:[], freshChecks:[], zeroChecks:[], cycleCounts:[], hqTasks:[], hqTaskDone:[], olFilter:'ordered', soTab:'return', soBranch:null, soDraft:{}, soAdminMode:'all', soAdminKind:'all',
   acc:{summary:null, receiving:[], exceptions:[], journals:[], payments:[], cod:[], owed:[], owedInv:[], owedOpen:null, grni:[], posDay:[], posTender:[], posShift:[], posLoad:null, posHist:[], tillCash:[], tillGrn:[], soPending:[], soErr:null, soUntick:{}, bills:null, billDraft:null, loading:false, loadedAt:null, error:null, tab:'exceptions'},
@@ -2541,6 +2541,7 @@ function sub(colPath, key, opts){
     if(key==='purchaseOrders') S.poLoaded=true;   // patch 137c: orphan clean-up only once the real list is in
     if(key==='memoReads') S.memoReadsLoaded=true;
     if(key==='memoSigns') S.memoSignsLoaded=true;
+    if(key==='onbTexts') S.onbTextsLoaded=true; if(key==='onbDocs') S.onbDocsLoaded=true; if(key==='onbSigns') S.onbSignsLoaded=true;   // patch 306
     if(key==='schedules') S.schedulesLoaded=true;   // patch 177
     renderFromData();
   }, err=>{ console.warn(colPath, err); });
@@ -2616,7 +2617,8 @@ function subscribeAll(){
   sub('leaveRequests','leaveRequests',{order:'createdAt',limit:400,sinceDays:400});
   sub('memos','memos',{order:'createdAt',limit:200});
   sub('memoSigns','memoSigns',{limit:3000}); // memo e-sign (patch158): no picture here, it is in memoSignPics, read only when a copy is opened
-  sub('memoReads','memoReads',{limit:500}); // one doc per employee: {readIds:{memoId:readAt}}
+  sub('memoReads','memoReads',{limit:500});
+  sub('onbTexts','onbTexts',{limit:20}); sub('onbDocs','onbDocs',{limit:500}); sub('onbSigns','onbSigns',{limit:3000});   // patch 306 onboarding (RLS: own rows; HQ all) // one doc per employee: {readIds:{memoId:readAt}}
   sub('punchRequests','punchRequests',{order:'createdAt',limit:300,sinceDays:120});
   sub('materialRequests','materialRequests',{order:'createdAt',limit:400,sinceDays:120});
   sub('exceptions','exceptions',{order:'date',limit:800,sinceDays:60,sinceField:'date',sinceDate:true});
@@ -2698,7 +2700,10 @@ function renderApp(){
   view.innerHTML='';
   const map={labels:labelsView, itemmaint:itemMaintView, home:homeView, apps:appsView, clock:clockView, tasks:tasksView, stock:stockView, order:orderView, receive:receiveView, stockout:stockOutView, online:onlineOrdersView, acc:accView, equip:equipView, me:meView, memos:memosView, audit:auditView, runner:runnerView, exceptions:exceptionsView, material:materialView, guide:guideView};
   if(S.tab==='order' || S.tab==='receive' || S.tab==='stockout' || S.tab==='online') ensureCatalog();
+  { const g6 = onbGate(currentEmployee());   // patch 306: new staff see only the onboarding steps until they sign
+    if(g6 && !(g6==='sign' && S.tab==='clock')){ view.appendChild(onboardingView(g6)); if(g6==='sign') pdpaMaybePrompt(); return; } }
   view.appendChild((map[S.tab]||homeView)());
+  if(S.tab==='home'){ const c6 = onbTrainCard(); if(c6 && view.firstChild) view.firstChild.insertBefore(c6, view.firstChild.firstChild); }
   pdpaMaybePrompt();
   esignMaybePrompt();
   view.querySelectorAll('.list-row, .id-pick-row').forEach(r=>{ if(r.onclick && !r.hasAttribute('tabindex')){ r.setAttribute('tabindex','0'); r.setAttribute('role','button'); } });
@@ -2737,7 +2742,7 @@ function navTabs(){
 function renderNav(){
   const nav=$('nav'); nav.innerHTML='';
   const shell=$('shell');
-  if(S.dbState!=='ready' || !S.token || !currentEmployee()){ nav.style.display='none'; if(shell) shell.classList.add('nonav'); return; }
+  if(S.dbState!=='ready' || !S.token || !currentEmployee() || onbGate(currentEmployee())==='offer'){ nav.style.display='none'; if(shell) shell.classList.add('nonav'); return; }
   nav.style.display='flex'; if(shell) shell.classList.remove('nonav');
   navTabs().forEach(tb=>{
     const b=el(`<button class="${S.tab===tb.id?'on':''}">${tb.icon}<span class="lb">${esc(t(tb.label))}</span></button>`);
@@ -3169,7 +3174,8 @@ function identityRow(e){
 function codeLoginView(){
   const container=el('<div></div>');
   const known=knownUser();
-  if(known && known.id){
+  const join6=onbJoinCode();   // patch 306: invite link ?join=CODE
+  if(known && known.id && !join6){
     container.appendChild(el(`<h2 class="sec" style="margin-top:14px;">${esc(t('welcome_back'))}</h2>`));
     const row=el(`<div class="id-pick-row" tabindex="0" role="button"><span class="avatar">${esc((known.name||'?').slice(0,1))}</span>
       <div class="lr-main"><div class="lr-title">${esc(known.name||known.id)}</div><div class="lr-sub">${esc(t('tap_to_sign_in'))}</div></div>
@@ -3208,6 +3214,7 @@ function codeLoginView(){
   };
   btn.onclick=go;
   formEl.querySelector('input').addEventListener('keydown', ev=>{ if(ev.key==='Enter') go(); });
+  if(join6 && !S.join6Done){ S.join6Done=true; formEl.querySelector('input').value=join6; onbJoinClear(); setTimeout(go, 300); }
   container.appendChild(btn);
   container.appendChild(el(`<p class="hint">${esc(t('login_code_hint'))}</p>`));
   return container;
@@ -3537,6 +3544,7 @@ function homeView(){
   { const mx = myExcCard(); if(mx) c.appendChild(mx); }   // patch 101: my own attendance / till issues
   { const xc = xferCard(); if(xc) c.appendChild(xc); }   // patch 108: stock transfers to receive
   { const mc = missionsCard(); if(mc) c.appendChild(mc); }   // patch 112: today's missions
+  if(!isAdmin() && snapOn() && snapOneOn()){ const sb1 = snap1Store(); if(sb1 && sb1 !== 'HQ') c.appendChild(snapDueCard(sb1)); }   // patch 307: snap button + must-send list
   if(!isAdmin()){
     const fb = allBranchIds().filter(b => b === myBranch() || coversBranch(e, b));
     fb.forEach(b => { const open = hqOpenFor(b); if(!open.length) return; const late = open.filter(x => x.late).length;
@@ -5828,9 +5836,9 @@ function esignAdminBlock(m){
   return box;
 }
 // one staff member's signed copy as a printable page (Print -> "Save as PDF" on the phone or PC)
-async function openSignedCopy(sg){
+async function openSignedCopy(sg, picCol){
   let png='';
-  try{ const snap=await S.db.doc('memoSignPics/'+sg.id).get(); const d=snap && snap.exists && snap.data(); png=(d && d.png) || ''; }catch(err){ console.warn(err); }
+  try{ const snap=await S.db.doc((picCol||'memoSignPics')+'/'+sg.id).get(); const d=snap && snap.exists && snap.data(); png=(d && d.png) || ''; }catch(err){ console.warn(err); }
   const when=iso=>{ try{ return new Date(iso).toLocaleString('en-GB', {timeZone:'Asia/Kuala_Lumpur', year:'numeric', month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'}); }catch(e){ return String(iso||''); } };
   const loc = sg.lat!=null && sg.lng!=null ? Number(sg.lat).toFixed(5)+', '+Number(sg.lng).toFixed(5)+(sg.acc!=null?' (±'+Math.round(sg.acc)+' m)':'') : t('esign_no_gps');
   const okPng = /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png);
@@ -6842,7 +6850,7 @@ function showInviteSheet(emp, code){
   const appUrl = location.origin + location.pathname.replace(/[^/]*$/, '');
   let tpl = t('inv_wa_msg');
   if(!emp.staffCode){ let n = 0; tpl = tpl.split('\n').filter(l => l.indexOf('{staff}') < 0).map(l => /^\d\)/.test(l) ? (++n) + l.slice(1) : l).join('\n'); }   // no empty staff-code line; steps renumbered
-  const msg = tpl.split('{name}').join(emp.name || '').split('{code}').join(code).split('{staff}').join(emp.staffCode || '').split('{url}').join(appUrl);
+  const msg = tpl.split('{name}').join(emp.name || '').split('{code}').join(code).split('{staff}').join(emp.staffCode || '').split('{url}').join(emp.onbFlow===true ? appUrl + '?join=' + encodeURIComponent(code) : appUrl);   // patch 306
   const ph = waPhone(emp.phone);
   let shared = false;
   const body = el(`<div><p class="hint" style="margin:0 0 6px;">${esc(t('invite_msg_prefix') + (emp.name || ''))}${emp.staffCode ? ' · ' + esc(emp.staffCode) : ''}</p>
@@ -8674,8 +8682,11 @@ function onbRows(e){
   const o=e.onboarding||{}; const rows=[];
   rows.push({key:'invite', auto:true, done:!!e.hasPin, label:t('onb_invite')});
   rows.push({key:'pdpa', auto:true, done:pdpaOn() && !!pdpaAckedBy(e.id), label:t('onb_pdpa')+(pdpaOn()?'':' · '+t('onb_pdpa_off'))});
-  if(isAdmin()){ const lp=S.lessonProg && S.lessonProg.by[e.id]; const n=lp?lp.length:0; rows.push({key:'lessons', auto:true, done:n>=LESSONS.length, label:t('onb_lessons')+' '+n+'/'+LESSONS.length}); }
+  if(isAdmin()){ const lp=S.lessonProg && S.lessonProg.by[e.id]; const n=lp?lp.filter(x=>LESSONS.some(l=>l.id===x)).length:0; rows.push({key:'lessons', auto:true, done:n>=LESSONS.length, label:t('onb_lessons')+' '+n+'/'+LESSONS.length}); }
   else rows.push({key:'lessons', auto:true, done:null, label:t('onb_lessons')+' · '+t('onb_lessons_na')});
+  if(onbFlowOn(e)){ const sg6=k=>{ const d=onbText(k); return !!(d && onbSignOf(k, e.id, d.version)); };   // patch 306
+    rows.push({key:'ctos6', auto:true, done:sg6('ctos'), label:t('o6_onb_ctos')}); rows.push({key:'rules6', auto:true, done:sg6('rules'), label:t('o6_onb_rules')});
+    rows.push({key:'orient6', auto:true, done:isAdmin()?orientPassed(e):null, label:t('o6_onb_orient')}); }
   if(isForeignWorker(e)) rows.push({key:'fw', auto:true, done:DOC_FIELDS.every(([k])=>!!e[k]), label:t('onb_fw')});
   ONB_MANUAL.forEach(k=>{ if(k==='confirm' && !e.probationEnd) return; rows.push({key:k, auto:false, done:!!o[k], at:o[k]&&o[k].at, by:o[k]&&o[k].by, label:t('onb_'+k)}); });
   return rows;
@@ -8734,6 +8745,7 @@ function openOnboardingSheet(emp){
     inp.onchange=async()=>{ try{ await S.db.doc('employees/'+e.id).update({probationEnd:inp.value||null}); toast(t('toast_saved')); render(); }catch(err){ toast(dbErrMsg(err)); } };
     body.appendChild(pf);
     body.appendChild(el(`<p class="hint">${esc(t('onb_probation_hint'))}</p>`));
+    if(isAdmin()) body.appendChild(onbHrBlock(e, render));   // patch 306
   };
   render();
   onbLoadLessons().then(render);
@@ -18091,7 +18103,8 @@ const SDOC = {
   supplier_statement:{i:'📑', g:'sup', need:['party','amount']}, credit_note:{i:'↩️', g:'sup', need:['party','amount','refNo']}, price_notice:{i:'🏷️', g:'sup', need:['party']},
   utility_bill:{i:'💡', g:'cost', need:['party','amount']}, service_report:{i:'🔧', g:'cost', need:['party']}, quotation:{i:'📝', g:'cost', need:['party','amount']},
   grn_invoice:{i:'🧾', g:'sup', need:['party','amount','refNo'], hide:true},   // patch 183: only from a cash_no_invoice exception
-  gov_notice:{i:'🏛️', g:'letter', need:['party']}, legal_letter:{i:'⚖️', g:'letter', need:['party']}, complaint_letter:{i:'✉️', g:'letter', need:[]}, other:{i:'📄', g:'letter', need:['note']}};
+  gov_notice:{i:'🏛️', g:'letter', need:['party']}, legal_letter:{i:'⚖️', g:'letter', need:['party']}, complaint_letter:{i:'✉️', g:'letter', need:[]}, other:{i:'📄', g:'letter', need:['note']},
+  shift_summary:{i:'🧾', g:'cash', need:[]}, memo:{i:'📨', g:'letter', need:[]}, auto:{i:'🤖', g:'letter', need:[], hide:true}};   // patch 307
 const SDOC_GROUPS = ['cash', 'sup', 'cost', 'letter'];
 function snapOn(){ return (S.settings && S.settings.snapDocsOn === 'yes') || isAdmin(); }
 function sdocLoad(force){
@@ -18139,6 +18152,7 @@ function sdocErr(err, submitting){
 function sdocAgeDays(d){ const ms = Date.parse(d && d.createdAt); return isFinite(ms) ? Math.max(0, Math.floor((Date.now() - ms) / 86400000)) : 0; }   // W7
 function sdocPill(d){
   const st = d.status || 'new';
+  if(st === 'new' && d.type === 'auto') return `<span class="pill warn">${esc(t('sd_st_auto'))}</span>`;   // patch 307
   if(st === 'new' && sdocOwnerView(d) && !d.ownerSeenAt) return `<span class="pill warn">${esc(t('sd_st_wait_owner_view'))}</span>`;   // patch 181
   if(st === 'new') return `<span class="pill warn">${esc(t(d.type === 'quotation' ? 'sd_st_wait_owner' : 'sd_st_new'))}</span>`;
   if(st === 'done') return `<span class="pill ok">${esc(t('sd_st_done'))}</span>`;
@@ -18210,6 +18224,10 @@ function sdocRow(d, withActions){
       try{ await rpc('sdoc_withdraw', {p_id: d.id, p_note: null}); toast(t('toast_saved')); sdocLoad(true); closeSheet(); setTimeout(() => openSnap(), 200); }
       catch(err){ toast(sdocErr(err)); wd.disabled = false; if(/closed|not_found/.test(String((err && err.message) || err))){ sdocLoad(true); closeSheet(); setTimeout(() => openSnap(), 200); } } };
     row.appendChild(wd);
+  }
+  if(!withActions && d.type === 'auto' && d.status === 'new' && d.createdById === (currentEmployee() || {}).id){   // patch 307: left before picking the kind
+    const rs = el(`<button class="btn sm primary" style="margin-top:8px;">🤖 ${esc(t('s1_resume'))}</button>`);
+    rs.onclick = () => { closeSheet(); setTimeout(() => openSnapConfirm(d.id, d.branch), 200); }; row.appendChild(rs);
   }
   if(!withActions && sdocNeedsRedo(d, (S.sdocs && S.sdocs.rows) || [], currentEmployee())){
     const again = el(`<button class="btn sm primary" style="margin-top:8px;">📷 ${esc(t('sd_snap_again'))}</button>`);
@@ -18335,6 +18353,201 @@ function openSnapForm(type, branch, excId, redoOf, pre){
   foot.appendChild(go); body.appendChild(foot);
   openSheet(t('sd_new'), body);
 }
+const SNAP1_I18N = {
+  zh:{tile_snapone:'拍单', s1_title:'拍单', s1_my_papers:'我的单据', s1_hint:'任何单都拍：收货单、payout、结账单、刷卡结算、statement、电费、维修、memo……拍好按「送出」，AI 会认出是什么单。',
+    s1_for:'要拍的是', s1_send:'送出，让 AI 看', s1_reading:'AI 正在看这张单…', s1_slow:'AI 还没看完。单已经存好了，请自己选是什么单。', s1_unread:'AI 看不清楚。请自己选是什么单；如果字太模糊，下次拍近一点、亮一点。',
+    s1_ai_says:'AI 说这是', s1_pick_fam:'是哪一类？（AI 已经帮你选好，不对就换）', s1_f_goods:'进货单', s1_f_credit:'厂家 CN', s1_f_till:'店里付钱', s1_f_close:'结账单', s1_f_bills:'要付的账单', s1_f_letter:'通知 / 信件',
+    s1_goods_hint:'这是进货单（invoice / DO / cash bill）。进货要点货，请去「收货」做，照片在那边再拍一次。', s1_go_receive:'去收货', s1_yes:'对，送出',
+    s1_due_n:'还有 {n} 张单没交', s1_due_ok:'今天的单都交了 ✓', s1_due_none:'这间店今天没有必交的单', s1_snap_it:'拍', s1_pos_pay:'POS 有 {n} 笔 payout，每笔都要有单', s1_pos_wait:'POS 资料明天早上才到，到时会列出每笔 payout。',
+    s1_today:'今天', s1_yday:'昨天', s1_due_title:'必交的单', s1_load_err:'读不到，请稍后再试。', s1_resume:'选是什么单', s1_due_rule:'规则：有刷卡的店每天交刷卡结算单；每天交 closing shift summary；POS 的每一笔 payout 都要有单（CSPU 收据、发票或收据）。',
+    sd_t_auto:'还没选种类', sd_t_shift_summary:'交班 / 结账 summary', sd_t_memo:'Memo / 公司通知', sd_tip_shift_summary:'POS 交班或结账打出来的 summary（X / Z report）。', sd_tip_memo:'公司发的 memo 或通知。', sd_st_auto:'等你选种类'},
+  en:{tile_snapone:'Snap paper', s1_title:'Snap paper', s1_my_papers:'My papers', s1_hint:'Snap any paper: delivery invoice, payout, closing summary, card settlement, statement, bill, repair, memo… Press Send and the AI tells what it is.',
+    s1_for:'You are snapping', s1_send:'Send, let the AI look', s1_reading:'The AI is reading the paper…', s1_slow:'The AI is not done yet. The paper is saved; please pick what it is yourself.', s1_unread:'The AI cannot read it clearly. Please pick what it is; next time take the photo closer and in better light.',
+    s1_ai_says:'The AI says this is', s1_pick_fam:'Which kind? (the AI picked one; change it if wrong)', s1_f_goods:'Goods delivery', s1_f_credit:'Supplier CN', s1_f_till:'Paid from till', s1_f_close:'Closing papers', s1_f_bills:'Bills to pay', s1_f_letter:'Letters / memos',
+    s1_goods_hint:'This is a goods paper (invoice / DO / cash bill). Goods must be counted, so do it in Goods receive and snap the paper there.', s1_go_receive:'Go to Goods receive', s1_yes:'Yes, send',
+    s1_due_n:'{n} papers still to send', s1_due_ok:'All of today\'s papers are in ✓', s1_due_none:'No papers due for this shop today', s1_snap_it:'Snap', s1_pos_pay:'POS has {n} payouts; each needs a paper', s1_pos_wait:'POS data comes in tomorrow morning; then every payout is listed.',
+    s1_today:'Today', s1_yday:'Yesterday', s1_due_title:'Papers to send', s1_load_err:'Could not load. Try again later.', s1_resume:'Pick what it is', s1_due_rule:'Rules: shops with card sales send the card settlement every day; every day send the closing shift summary; every POS payout needs a paper (CSPU slip, invoice or receipt).',
+    sd_t_auto:'Kind not picked yet', sd_t_shift_summary:'Shift / closing summary', sd_t_memo:'Memo / company notice', sd_tip_shift_summary:'The summary the POS prints at shift change or closing (X / Z report).', sd_tip_memo:'A memo or notice from the company.', sd_st_auto:'Waiting for you to pick the kind'},
+  ms:{tile_snapone:'Snap kertas', s1_title:'Snap kertas', s1_my_papers:'Kertas saya', s1_hint:'Snap apa-apa kertas: invois barang, payout, ringkasan tutup kedai, settlement kad, statement, bil, baiki, memo… Tekan Hantar dan AI akan kenal kertas itu.',
+    s1_for:'Anda snap', s1_send:'Hantar, biar AI baca', s1_reading:'AI sedang baca kertas ini…', s1_slow:'AI belum siap. Kertas sudah disimpan; sila pilih jenisnya sendiri.', s1_unread:'AI tidak dapat baca dengan jelas. Sila pilih jenisnya; lain kali ambil gambar lebih dekat dan terang.',
+    s1_ai_says:'AI kata ini', s1_pick_fam:'Jenis apa? (AI sudah pilih; tukar jika salah)', s1_f_goods:'Barang masuk', s1_f_credit:'CN pembekal', s1_f_till:'Bayar dari laci', s1_f_close:'Kertas tutup kedai', s1_f_bills:'Bil untuk dibayar', s1_f_letter:'Surat / memo',
+    s1_goods_hint:'Ini kertas barang (invois / DO / cash bill). Barang mesti dikira, jadi buat di Terima barang dan snap kertas di sana.', s1_go_receive:'Pergi ke Terima barang', s1_yes:'Ya, hantar',
+    s1_due_n:'{n} kertas belum dihantar', s1_due_ok:'Semua kertas hari ini sudah masuk ✓', s1_due_none:'Tiada kertas wajib untuk kedai ini hari ini', s1_snap_it:'Snap', s1_pos_pay:'POS ada {n} payout; setiap satu perlu kertas', s1_pos_wait:'Data POS sampai esok pagi; nanti setiap payout disenaraikan.',
+    s1_today:'Hari ini', s1_yday:'Semalam', s1_due_title:'Kertas wajib', s1_load_err:'Tidak dapat dimuat. Cuba lagi nanti.', s1_resume:'Pilih jenisnya', s1_due_rule:'Peraturan: kedai dengan jualan kad hantar settlement kad setiap hari; setiap hari hantar ringkasan tutup syif; setiap payout POS perlu kertas (slip CSPU, invois atau resit).',
+    sd_t_auto:'Jenis belum dipilih', sd_t_shift_summary:'Ringkasan syif / tutup', sd_t_memo:'Memo / notis syarikat', sd_tip_shift_summary:'Ringkasan yang POS cetak semasa tukar syif atau tutup (laporan X / Z).', sd_tip_memo:'Memo atau notis daripada syarikat.', sd_st_auto:'Menunggu anda pilih jenis'},
+};
+Object.keys(SNAP1_I18N).forEach(l=>{ if(I18N[l]) Object.keys(SNAP1_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = SNAP1_I18N[l][k]; }); });
+/* patch 307: 📷 拍单 Snap paper - one button, AI says what the paper is, staff taps Yes (owner 14 Dec 2026 "build snap A").
+   OFF until settings.snapOneOn = 'yes' (admins always see it, for the test). Server: patch307 (sdoc_submit type 'auto',
+   sdoc_auto_read, sdoc_settype, snap_due). The typed paper is made by the normal sdoc_submit, so every old check still holds. */
+const SNAP1_FAM = [
+  {k:'goods',  i:'📦', types:[]},                                   // goes to Goods receive (count the goods there)
+  {k:'credit', i:'↩️', types:['credit_note']},
+  {k:'till',   i:'💵', types:['paid_out', 'cspu_slip']},
+  {k:'close',  i:'🧾', types:['shift_summary', 'edc_settlement', 'epay_report', 'bank_in']},
+  {k:'bills',  i:'📑', types:['supplier_statement', 'utility_bill', 'service_report', 'quotation']},
+  {k:'letter', i:'📨', types:['memo', 'price_notice', 'gov_notice', 'legal_letter', 'complaint_letter', 'other']},
+];
+function snapOneOn(){ const st = S.settings || {}; if(st.snapOneOn === 'yes' || isAdmin()) return true;   // 307b: or a trial shop in settings.snapOneBranches
+  return String(st.snapOneBranches || '').toUpperCase().replace(/\s/g, '').split(',').filter(Boolean).includes(String(myBranch() || '').toUpperCase()); }
+function snap1FamOf(type){ if(type === 'supplier_invoice') return 'goods'; const f = SNAP1_FAM.find(x => x.types.includes(type)); return f ? f.k : null; }
+function snap1Store(){ const e = currentEmployee(); const s = sdocStores(e).filter(b => b !== 'HQ'); return s[0] || null; }
+function openSnapOne(branch, hint){
+  const e = currentEmployee(); if(!e) return;
+  let stores = sdocStores(e); if(branch){ const B = String(branch).toUpperCase(); if(stores.includes(B)) stores = [B].concat(stores.filter(x => x !== B)); }
+  if(!stores.length){ toast(t('sd_err_bad_branch')); return; }
+  const body = el(`<div>
+    <p class="hint" style="margin:0 0 8px;">${esc(t('s1_hint'))}</p>
+    ${hint ? `<div class="card card-tight" style="margin-bottom:8px;">${esc(t('s1_for'))}: <b>${esc(sdocLabel(hint))}</b></div>` : ''}
+    <label class="field"><span class="fl">${esc(t('sd_f_store'))}</span><select data-k="store">${stores.map(b => `<option>${esc(b)}</option>`).join('')}</select></label>
+    <div class="fl" style="font-weight:800; margin-top:6px;">📷 ${esc(t('sd_f_photo'))}</div><div class="s1-pages"></div></div>`);
+  const pages = body.querySelector('.s1-pages'); const pickers = [];
+  const galOk = isAdmin() || String(e.homeBranch || '').toUpperCase() === 'HQ';
+  const addPage = () => { const pw = photoPicker(null, true, null, {maxW: RECEIPT_PHOTO.maxW, quality: RECEIPT_PHOTO.quality, maxLen: RECEIPT_PHOTO.maxLen, optional: pickers.length > 0, allowGallery: galOk}); pickers.push(pw); pages.appendChild(pw); if(pickers.length >= 4) more.remove(); };
+  const more = el(`<button type="button" class="btn sm" style="margin-top:6px;">＋ ${esc(t('sd_add_page'))}</button>`); more.onclick = addPage;
+  addPage(); body.appendChild(more);
+  const foot = el('<div class="sheet-foot"></div>');
+  const go = el(`<button class="btn primary block">${esc(t('s1_send'))}</button>`);
+  go.onclick = async () => {
+    const store = body.querySelector('[data-k="store"]').value, photos = pickers.map(p => p.getPhoto()).filter(Boolean), fromGal = pickers.some(p => p.getPhoto() && p.fromGallery);
+    if(!photos.length){ toast(t('sd_err_need_photo')); return; }
+    go.disabled = true;
+    try{
+      const ts = Date.now().toString(36), refs = [];
+      for(let i = 0; i < photos.length; i++){ const ref = await storeReceiptPhotoStrict(store, 'sdoc-' + e.id + '-' + ts + '-' + i, photos[i]); if(!ref){ go.disabled = false; return; } refs.push(ref); }
+      const r = await rpc('sdoc_submit', {p: {type: 'auto', branch: store, docDate: todayStr(), photos: refs, note: fromGal ? 'from gallery' : ''}});
+      sdocLoad(true); closeSheet(); setTimeout(() => openSnapConfirm(r.id, store, hint), 200);
+    }catch(err){ toast(sdocErr(err, true)); go.disabled = false; }
+  };
+  foot.appendChild(go); body.appendChild(foot);
+  openSheet('📷 ' + t('s1_title'), body);
+}
+function openSnapConfirm(id, store, hint){
+  const body = el(`<div><div class="s1-wait card card-tight" style="margin-bottom:8px;">🤖 ${esc(t('s1_reading'))} <span class="s1-sec">0</span>s</div><div class="s1-box"></div></div>`);
+  openSheet('📷 ' + t('s1_title'), body);
+  const box = body.querySelector('.s1-box'), wait = body.querySelector('.s1-wait'), sec = body.querySelector('.s1-sec');
+  const t0 = Date.now(); let shown = false;
+  const show = (read) => {
+    if(shown || !body.isConnected) return; shown = true; wait.remove();
+    const ok = read && !read.error && read.readable !== false;
+    const aiType = ok ? read.type : null;
+    let fam = snap1FamOf(aiType) || (hint ? snap1FamOf(hint) : null), type = (aiType && aiType !== 'supplier_invoice' && SDOC[aiType]) ? aiType : (hint || null);
+    if(fam && type && snap1FamOf(type) !== fam) type = null;
+    const head = el(`<div class="card" style="margin-bottom:8px;"></div>`);
+    if(!read) head.innerHTML = `⏳ ${esc(t('s1_slow'))}`;
+    else if(!ok) head.innerHTML = `⚠ ${esc(t('s1_unread'))}`;
+    else head.innerHTML = `<div style="font-weight:900;">🤖 ${esc(t('s1_ai_says'))}: ${esc(aiType === 'supplier_invoice' ? t('s1_f_goods') : sdocLabel(aiType))}${read.amount != null ? ' · ' + esc(sdocMoney(read.amount)) : ''}</div>`
+      + `<div class="lr-sub" style="white-space:normal;">${esc([read.party, read.refNo, read.docDate ? dmy(read.docDate) : ''].filter(Boolean).join(' · '))}</div>`
+      + (read.summary ? `<div class="lr-sub" style="white-space:normal; font-style:italic;">${esc(read.summary)}</div>` : '');
+    box.appendChild(head);
+    const famRow = el('<div style="display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:6px; margin-bottom:8px;"></div>');
+    const typeRow = el('<div style="display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:6px; margin-bottom:8px;"></div>');
+    const form = el('<div></div>');
+    box.appendChild(el(`<div class="fl" style="font-weight:800;">${esc(t('s1_pick_fam'))}</div>`)); box.appendChild(famRow); box.appendChild(typeRow); box.appendChild(form);
+    const drawFam = () => { famRow.innerHTML = ''; SNAP1_FAM.forEach(f => {
+      const b = el(`<button class="btn sm ${fam === f.k ? 'primary' : ''}" style="flex-direction:column; min-height:56px; white-space:normal;"><span style="font-size:20px;">${f.i}</span><span>${esc(t('s1_f_' + f.k))}</span></button>`);
+      b.onclick = () => { fam = f.k; type = f.types.length === 1 ? f.types[0] : (f.types.includes(type) ? type : null); drawFam(); drawType(); drawForm(); }; famRow.appendChild(b); }); };
+    const drawType = () => { typeRow.innerHTML = ''; const f = SNAP1_FAM.find(x => x.k === fam); if(!f || f.types.length < 2) return;
+      f.types.forEach(k => { const b = el(`<button class="btn sm ${type === k ? 'primary' : ''}" style="justify-content:flex-start; text-align:left; white-space:normal; min-height:44px;"><span>${SDOC[k].i}</span><span>${esc(sdocLabel(k))}</span></button>`);
+        b.onclick = () => { type = k; drawType(); drawForm(); }; typeRow.appendChild(b); }); };
+    const drawForm = () => {
+      form.innerHTML = '';
+      if(fam === 'goods'){
+        form.appendChild(el(`<p class="hint">${esc(t('s1_goods_hint'))}</p>`));
+        const gb = el(`<button class="btn primary block">📦 ${esc(t('s1_go_receive'))}</button>`);
+        gb.onclick = async () => { gb.disabled = true; try{ await rpc('sdoc_settype', {p_id: id, p: {type: 'goods_in'}}); sdocLoad(true); closeSheet(); location.hash = '#receive'; }catch(err){ toast(sdocErr(err)); gb.disabled = false; } };
+        form.appendChild(gb); return;
+      }
+      if(!type) return;
+      const ty = SDOC[type], need = k => ty.need.includes(k), req = k => need(k) ? '' : ' ' + t('sd_optional');
+      const pre = ok && read.type === type ? read : (ok ? {amount: read.amount, docDate: read.docDate, party: read.party, refNo: read.refNo} : {});
+      const today = todayStr(), d0 = pre.docDate && pre.docDate <= today && pre.docDate >= freshDateAdd(today, -90) ? pre.docDate : today;
+      form.appendChild(el(`<div>
+        <p class="hint" style="margin:4px 0 6px;">${esc(t('sd_tip_' + type) === 'sd_tip_' + type ? '' : t('sd_tip_' + type))}</p>
+        <div class="row" style="gap:8px;"><label class="field" style="flex:1;"><span class="fl">${esc(t('sd_f_date'))}</span><input type="date" data-k="date" value="${esc(d0)}" max="${esc(today)}"></label>
+          <label class="field" style="flex:1;"><span class="fl">${esc(t('sd_f_amount'))}${esc(req('amount'))}</span><input type="text" inputmode="decimal" data-k="amount" value="${pre.amount != null ? esc(Number(pre.amount).toFixed(2)) : ''}" placeholder="0.00"></label></div>
+        <label class="field"><span class="fl">${esc(t('sd_f_party'))}${esc(req('party'))}</span><input type="text" data-k="party" maxlength="80" value="${esc(pre.party || '')}"></label>
+        <label class="field"><span class="fl">${esc(t('sd_f_ref'))}${esc(req('refNo'))}</span><input type="text" data-k="ref" maxlength="40" value="${esc(pre.refNo || '')}"></label>
+        ${ty.seal ? `<label class="field"><span class="fl">${esc(t('sd_f_seal'))}${esc(t('sd_optional'))}</span><input type="text" data-k="seal" maxlength="30" value="${esc(pre.sealNo || '')}"></label>` : ''}
+        <label class="field"><span class="fl">${esc(t('sd_f_note'))}${esc(req('note'))}</span><textarea data-k="note" maxlength="300"></textarea></label></div>`));
+      const v = k => { const x = form.querySelector('[data-k="' + k + '"]'); return x ? String(x.value || '').trim() : ''; };
+      const yes = el(`<button class="btn primary block" style="margin-top:6px;">✓ ${esc(t('s1_yes'))}</button>`);
+      yes.onclick = async () => {
+        const amt = v('amount');
+        if((need('amount') && amt === '') || (need('party') && v('party').length < 2) || (need('refNo') && !v('ref')) || (need('note') && v('note').length < 3)){ toast(t('err_fill_all')); return; }
+        const neg = type === 'supplier_statement' || type === 'utility_bill';
+        if(amt !== '' && !(neg ? /^-?\d{1,7}(\.\d{1,2})?$/ : /^\d{1,7}(\.\d{1,2})?$/).test(amt)){ toast(t('sd_err_bad_amount')); return; }
+        yes.disabled = true;
+        try{ await rpc('sdoc_settype', {p_id: id, p: {type: type, docDate: v('date'), amount: amt !== '' ? Number(amt).toFixed(2) : null, party: v('party') || null, refNo: v('ref') || null, sealNo: v('seal') || null, note: v('note')}});
+          toast(t('sd_sent')); sdocLoad(true); snapDueLoad(store, v('date'), true); closeSheet(); renderFromData(); }
+        catch(err){ toast(sdocErr(err, true)); yes.disabled = false; }
+      };
+      form.appendChild(yes);
+    };
+    drawFam(); drawType(); drawForm();
+  };
+  const poll = async () => {
+    if(!body.isConnected || shown) return;
+    sec.textContent = String(Math.round((Date.now() - t0) / 1000));
+    try{ const r = await rpc('sdoc_auto_read', {p_id: id});
+      if(r && r.status !== 'new'){ closeSheet(); toast(t('sd_sent')); return; }
+      if(r && r.read){ show(r.read); return; } }catch(err){ /* keep waiting; the paper is saved */ }
+    if(Date.now() - t0 > 75000){ show(null); return; }
+    setTimeout(poll, 3000);
+  };
+  setTimeout(poll, 1500);
+}
+// the must-send list (snap_due): today and yesterday, per store
+function snapDueLoad(b, day, force){
+  if(!b) return null; S.snapDue = S.snapDue || {}; const key = String(b).toUpperCase() + '|' + day, c = S.snapDue[key];
+  if(c && (c.loading || (!force && Date.now() - c.at < 10 * 60000))) return c.data || null;
+  S.snapDue[key] = {at: Date.now(), loading: true, data: c ? c.data : null};
+  rpc('snap_due', {p_branch: String(b).toUpperCase(), p_day: day}).then(r => { S.snapDue[key] = {at: Date.now(), loading: false, data: r}; renderFromData(); })
+    .catch(() => { S.snapDue[key] = {at: Date.now(), loading: false, data: c ? c.data : null}; });
+  return c ? c.data : null;
+}
+function snapDueMissing(d){ if(!d) return {items: [], pays: []}; return {items: (d.items || []).filter(x => !x.done), pays: (d.payouts || []).filter(x => !x.paper)}; }
+function snapDueCard(b){
+  const today = todayStr(), yday = freshDateAdd(today, -1);
+  const dt = snapDueLoad(b, today), dy = snapDueLoad(b, yday);
+  const mt = snapDueMissing(dt), my = snapDueMissing(dy);
+  const n = mt.items.length + my.items.length + my.pays.length;
+  const chips = (dt && dt.items || []).map(x => `<span class="pill ${x.done ? 'ok' : 'warn'}">${x.done ? '✓' : '✗'} ${esc(sdocLabel(x.key))}</span>`).join(' ');
+  const card = el(`<div class="card" data-s1-home style="border:2px solid ${n ? 'var(--warn,#B5731A)' : 'var(--accent,#2E6F91)'}; margin-bottom:10px;">
+    <div class="row" style="gap:10px; align-items:center;"><button class="btn primary" data-s1-go style="font-size:17px; min-height:52px; flex:none;">📷 ${esc(t('s1_title'))}</button>
+    <div style="flex:1; min-width:0; cursor:pointer;" data-s1-list><div style="font-weight:900;">${esc(n ? t('s1_due_n').split('{n}').join(String(n)) : t('s1_due_ok'))}</div>
+    <div class="lr-sub" style="white-space:normal;">${chips || esc(t('s1_due_none'))}</div></div></div></div>`);
+  card.querySelector('[data-s1-go]').onclick = () => openSnapOne(b);
+  card.querySelector('[data-s1-list]').onclick = () => openSnapDue(b);
+  return card;
+}
+async function openSnapDue(b){
+  const today = todayStr(), yday = freshDateAdd(today, -1), B = String(b).toUpperCase();
+  const body = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  openSheet('🧾 ' + t('s1_due_title') + ' · ' + B, body);
+  const got = {};
+  await Promise.all([today, yday].map(day => rpc('snap_due', {p_branch: B, p_day: day}).then(r => { got[day] = r; S.snapDue = S.snapDue || {}; S.snapDue[B + '|' + day] = {at: Date.now(), loading: false, data: r}; }).catch(() => { got[day] = null; })));
+  if(!body.isConnected) return;
+  body.innerHTML = '';
+  const part = (day, label) => {
+    const d = got[day];
+    body.appendChild(el(`<h3 style="margin:10px 0 6px;">${esc(label)} · ${esc(dmy(day))}</h3>`));
+    if(!d){ body.appendChild(el(`<p class="hint">${esc(t('s1_load_err'))}</p>`)); return; }
+    if(!(d.items || []).length && !(d.payouts || []).length){ body.appendChild(el(`<p class="hint">${esc(t('s1_due_none'))}</p>`)); return; }
+    (d.items || []).forEach(x => { const r = el(`<div class="row" style="gap:8px; align-items:center; margin-bottom:6px;"><div style="flex:1;">${x.done ? '✅' : '❌'} ${esc(sdocLabel(x.key))}</div></div>`);
+      if(!x.done){ const s = el(`<button class="btn sm primary">📷 ${esc(t('s1_snap_it'))}</button>`); s.onclick = () => { closeSheet(); setTimeout(() => openSnapOne(b, x.key), 200); }; r.appendChild(s); }
+      body.appendChild(r); });
+    if((d.payouts || []).length){
+      body.appendChild(el(`<div class="fl" style="font-weight:800; margin-top:8px;">${esc(t('s1_pos_pay').split('{n}').join(String(d.payouts.length)))}</div>`));
+      d.payouts.forEach(p => { const r = el(`<div class="row" style="gap:8px; align-items:center; margin-bottom:6px;"><div style="flex:1; min-width:0;">${p.paper ? '✅' : '❌'} ${esc(p.at)} · ${esc(sdocMoney(p.amount))}<div class="lr-sub">${esc(p.remarks || '')}</div></div></div>`);
+        if(!p.paper){ const s = el(`<button class="btn sm primary">📷 ${esc(t('s1_snap_it'))}</button>`); s.onclick = () => { closeSheet(); setTimeout(() => openSnapOne(b, p.kind === 'cspu' ? 'cspu_slip' : 'paid_out'), 200); }; r.appendChild(s); }
+        body.appendChild(r); });
+    } else if(!d.pos) body.appendChild(el(`<p class="hint">${esc(t('s1_pos_wait'))}</p>`));
+  };
+  part(today, t('s1_today')); part(yday, t('s1_yday'));
+  body.appendChild(el(`<p class="hint" style="margin-top:10px;">${esc(t('s1_due_rule'))}</p>`));
+}
+
 /* patch 178: staff claims */
 const CLAIM_CATS = ['transport', 'parking_toll', 'stationery', 'small_repair', 'cleaning', 'staff_meal_ot', 'postage', 'other'];
 function claimsOn(){ return S.settings && S.settings.claimsOn === 'yes'; }
@@ -19128,7 +19341,8 @@ function funcGrid(clockedIn, opts){
   if(memberOn() || isAdmin()) tiles.push({k:'member', icon:'card', cls:'c-red', label:t('tile_member'), go:()=>openMemberCard()});   // patch 152
   tiles.push({k:'learn', icon:'check', cls:'c-amber', label:t('tile_learn'), go:()=>{ rpc('my_lessons').then(r => { S.lessonsDone = {at: Date.now(), ids: Array.isArray(r) ? r : [], loading: false}; }).catch(() => {}).then(() => openLessons()); }});   // patch 102/102b: passed lessons known before the list opens
   if(cashChainBranch()){ cashChainLoad(); tiles.push({k:'cashchain', icon:'box', cls:'c-teal', label:t('tile_cc'), go:()=>openCashChain()}); }   // patch147: pilot outlets only (settings.cashChainPilot)
-  if(snapOn()){ sdocLoad(); tiles.push({k:'snap', icon:'camera', cls:'c-orange', label:t('tile_snap'), count: sdocBadge(), go:()=>openSnap()}); }   // patch 179
+  if(snapOn() && snapOneOn()) tiles.push({k:'snapone', icon:'camera', cls:'c-orange', label:t('tile_snapone'), go:()=>openSnapOne(snap1Store())});   // patch 307
+  if(snapOn()){ sdocLoad(); tiles.push({k:'snap', icon:'camera', cls:'c-orange', label:t(snapOneOn() ? 's1_my_papers' : 'tile_snap'), count: sdocBadge(), go:()=>openSnap()}); }   // patch 179
   if(claimsOn() || isAdmin()){ claimsLoad(); tiles.push({k:'claims', icon:'inbox', cls:'c-teal', label:t('tile_claims'), count: claimsToDecide().length, go:()=>openClaims()}); }   // patch 178
   tiles.push({k:'help', icon:'book', cls:'c-grey', label:t('tile_help'), go:()=>{ location.hash='#guide'; }});
   // patch 270: count, expiry and suggested order were reachable only when Home showed a card for them (or deep in the order page)
@@ -19143,7 +19357,7 @@ function funcGrid(clockedIn, opts){
   wrap.appendChild(secH('grid','c-blue',t('func_title')));
   // every tile belongs to exactly one group; anything new falls into "more"
   const GROUPS = [
-    {id:'daily',  keys:['clock','tasks','handover','temp','snap','cashchain']},
+    {id:'daily',  keys:['clock','tasks','handover','temp','snapone','snap','cashchain']},
     {id:'goods',  keys:['order','suggest','receive','xfer','stockout','count','riskcount','fresh','prep','material','stock','beer']},
     {id:'equip',  keys:['equip','fault']},   // patch 149: equipment and repairs have their own group
     {id:'wrong',  keys:['incident','sos']},
@@ -19318,6 +19532,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_sprice', 'grid', 'c-blue', () => openStorePrices()));   // patch 295: HQ only (all stores)
   if(adm) stock.push(T('d_ihist', 'chart', 'c-purple', () => openItemHistory()));   // patch 303: HQ only (cost)
   if(adm) stock.push(T('d_xrisk', 'clock', 'c-red', () => openExpiryRisk()));   // patch 304: HQ only (cost)
+  if(adm) stock.push(T('d_dwatch', 'truck', 'c-amber', () => openDeliveryWatch()));   // patch 305: HQ only
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm) stock.push(T('d_cost', 'truck', 'c-teal', () => openCostCompare()));   // patch 281: HQ only (cost is private)
@@ -21447,6 +21662,72 @@ function openExpiryRisk(){
   body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('xr_hint'))}</p>`));
   body.appendChild(box);
   openSheet(t('d_xrisk'), body);
+  load();
+}
+/* patch 305 (14 Dec 2026): 送货规律 Delivery watch (Stock tile d_dwatch, HQ only).
+   For each store and supplier with 4+ delivery days in the App goods-in records: the usual gap, the usual weekdays,
+   the last goods-in, and which are late now. A late row = the supplier did not come OR nobody keyed the goods-in.
+   Items still selling with book below zero point to the second. Read-only: server patch305_delivery_watch.sql. */
+const P305_I18N = {
+  zh:{d_dwatch:'送货规律', dw_hint:'按收货记录算出每个供应商平常几天来一次。太久没收货的排在最前面。', dw_all:'全部门店', dw_late:'迟了', dw_due:'该来了', dw_stopped:'很久没来', dw_ok:'正常', dw_pairs:'{n} 对 供应商×店', dw_store:'店', dw_tap:'点一间店看那间店全部供应商。', dw_none:'没有迟到的送货。', dw_last:'上次收货 {d} · {n} 天前', dw_usual:'平常每 {n} 天', dw_days:'常来：{d}', dw_items:'{n} 样货', dw_empty:'{n} 样账面没货但还在卖', dw_neg:'{n} 样账面低于 0', dw_rm:'这些空货 28 天卖了 RM {n}', dw_empty_tot:'迟到的供应商里，{n} 样货账面没货', dw_neg_hint:'账面低于 0 还在卖 = 货多半来了，但没人做收货。', dw_note:'只算 App 收货记录（{d} 开始）。"迟了" = 没收货记录：可能没来，也可能来了没输入。两种都要打电话问。网购现金（Shopee）和自己公司不算。库存是 AutoCount 账面数。', dw_wd:'周日,周一,周二,周三,周四,周五,周六', dw_emptyh:'空货'},
+  en:{d_dwatch:'Delivery watch', dw_hint:'From the goods-in records: how often each supplier usually comes. The longest overdue are at the top.', dw_all:'All stores', dw_late:'Late', dw_due:'Due now', dw_stopped:'Not for a long time', dw_ok:'OK', dw_pairs:'{n} supplier × store pairs', dw_store:'Store', dw_tap:'Tap a store to see all its suppliers.', dw_none:'No late deliveries.', dw_last:'Last goods-in {d} · {n} days ago', dw_usual:'usually every {n} days', dw_days:'Usual days: {d}', dw_items:'{n} items', dw_empty:'{n} empty in book but still selling', dw_neg:'{n} below zero in book', dw_rm:'These empty items sold RM {n} in 28 days', dw_empty_tot:'Late suppliers: {n} of their items are empty in book', dw_neg_hint:'Below zero in book and still selling = the goods most likely came, but nobody keyed the goods-in.', dw_note:'Only App goods-in records count (from {d}). "Late" = no goods-in keyed: the supplier did not come, or it came and was not keyed. Both need a call. Online cash buys (Shopee) and our own company are left out. Stock is the AutoCount book.', dw_wd:'Sun,Mon,Tue,Wed,Thu,Fri,Sat', dw_emptyh:'Empty'},
+  ms:{d_dwatch:'Pantau hantaran', dw_hint:'Dari rekod terima barang: berapa kerap setiap pembekal biasanya datang. Yang paling lewat di atas.', dw_all:'Semua kedai', dw_late:'Lewat', dw_due:'Patut sudah datang', dw_stopped:'Lama tidak datang', dw_ok:'OK', dw_pairs:'{n} pasangan pembekal × kedai', dw_store:'Kedai', dw_tap:'Tekan kedai untuk lihat semua pembekalnya.', dw_none:'Tiada hantaran lewat.', dw_last:'Terima terakhir {d} · {n} hari lepas', dw_usual:'biasanya setiap {n} hari', dw_days:'Hari biasa: {d}', dw_items:'{n} item', dw_empty:'{n} kosong dalam buku tapi masih dijual', dw_neg:'{n} bawah sifar dalam buku', dw_rm:'Item kosong ini terjual RM {n} dalam 28 hari', dw_empty_tot:'Pembekal lewat: {n} item mereka kosong dalam buku', dw_neg_hint:'Bawah sifar dalam buku dan masih dijual = barang mungkin sudah sampai, tapi tiada siapa masukkan terima barang.', dw_note:'Hanya rekod terima barang App dikira (dari {d}). "Lewat" = tiada rekod terima: pembekal tidak datang, atau datang tapi tidak dimasukkan. Kedua-dua perlu telefon. Belian tunai dalam talian (Shopee) dan syarikat sendiri tidak dikira. Stok ialah buku AutoCount.', dw_wd:'Ahd,Isn,Sel,Rab,Kha,Jum,Sab', dw_emptyh:'Kosong'}
+};
+Object.keys(P305_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P305_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P305_I18N[l][k]; }); });
+function openDeliveryWatch(){
+  const body = el('<div></div>'), box = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  let br = null;
+  const fill = (k, o) => String(t(k)).replace(/\{(\w+)\}/g, (m, x) => o[x] != null ? o[x] : m);
+  const red = s => `<span style="color:#C62828;">${s}</span>`, amber = s => `<span style="color:#B26A00;">${s}</span>`;
+  const pill = st => st === 'late' ? `<span class="pill warn" style="background:#FDECEA; color:#C62828;">${esc(t('dw_late'))}</span>`
+    : st === 'due' ? `<span class="pill warn">${esc(t('dw_due'))}</span>`
+    : st === 'stopped' ? `<span class="pill">${esc(t('dw_stopped'))}</span>` : `<span class="pill">${esc(t('dw_ok'))}</span>`;
+  const usualDays = dow => {
+    const a = Array.isArray(dow) ? dow.map(Number) : [], tot = a.reduce((s, v) => s + v, 0);
+    if(!tot) return '';
+    const wd = String(t('dw_wd')).split(','), cut = Math.max(1, tot * 0.2);
+    return a.map((v, i) => v >= cut ? wd[i] : null).filter(Boolean).join(', ');
+  };
+  const row = x => {
+    const ud = usualDays(x.dow), since = Number(x.since) || 0;
+    const sinceTxt = fill('dw_last', {d: dayRepDate(x.last), n: since});
+    const l2 = esc(fill('dw_usual', {n: x.us})) + (ud ? ' · ' + esc(fill('dw_days', {d: ud})) : '');
+    const bits = [esc(fill('dw_items', {n: x.items || 0}))];
+    if(Number(x.empty_n) > 0) bits.push(amber(esc(fill('dw_empty', {n: x.empty_n}))));
+    if(Number(x.neg_n) > 0) bits.push(red(esc(fill('dw_neg', {n: x.neg_n}))));
+    return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.sup || x.sk)}</b><div class="hint" style="margin:0;"><b>${esc(x.o)}</b> · ${x.status === 'late' ? red(esc(sinceTxt)) : esc(sinceTxt)}</div><div class="hint" style="margin:0;">${l2}</div><div class="hint" style="margin:0;">${bits.join(' · ')}</div>${Number(x.empty_rm28) > 0 ? `<div class="hint" style="margin:0;">${esc(fill('dw_rm', {n: p271Num(x.empty_rm28, 2)}))}</div>` : ''}`, true)}${p271Td(pill(x.status))}</tr>`;
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('delivery_watch', {p_branch: br}).then(r => {
+      if(seq !== S.p271Seq) return;
+      box.innerHTML = '';
+      r = r || {};
+      const tt = r.tot || {}, st = Array.isArray(r.stores) ? r.stores : [], rows = Array.isArray(r.rows) ? r.rows : [];
+      if(br){ const b = el(`<button class="btn small" style="margin:0 0 8px;">← ${esc(t('dw_all'))}</button>`); b.onclick = () => { br = null; load(); }; box.appendChild(b); }
+      const sb = br ? (st[0] || {}) : tt;
+      box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+        <div class="hint" style="margin:0 0 4px;">${esc(dayRepDate(r.td))}${br ? ' · <b>' + esc(br) + '</b>' : ''} · ${esc(fill('dw_pairs', {n: sb.pairs || 0}))}</div>
+        <div>${esc(t('dw_late'))}: <b>${Number(sb.late) > 0 ? red(esc(String(sb.late))) : '0'}</b> · ${esc(t('dw_due'))}: <b>${esc(String(sb.due || 0))}</b>${Number(sb.stopped) > 0 ? ' · ' + esc(t('dw_stopped')) + ': <b>' + esc(String(sb.stopped)) + '</b>' : ''}</div>
+        ${Number(sb.late_empty) > 0 ? `<div class="hint" style="margin:2px 0 0;">${amber(esc(fill('dw_empty_tot', {n: sb.late_empty})))}</div>` : ''}</div>`));
+      if(!br && st.length > 1){
+        const trs = st.map((s, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td('<b>' + esc(s.o) + '</b>', true)}${p271Td(Number(s.late) > 0 ? red(esc(String(s.late))) : '0')}${p271Td(esc(String(s.due || 0)))}${p271Td(Number(s.late_empty) > 0 ? amber(esc(String(s.late_empty))) : '0')}</tr>`).join('');
+        const tb = el(`<div>${p271Tbl(p271Th(esc(t('dw_store')), true) + p271Th(esc(t('dw_late'))) + p271Th(esc(t('dw_due'))) + p271Th(esc(t('dw_emptyh'))), trs)}<p class="hint" style="margin:4px 0 8px;">${esc(t('dw_tap'))}</p></div>`);
+        tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { br = st[Number(tr.getAttribute('data-i'))].o; load(); }; });
+        box.appendChild(tb);
+      }
+      if(!rows.length){ box.appendChild(p271Empty(t('dw_none'))); }
+      else {
+        box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(''), rows.map(row).join(''))));
+        if(rows.some(x => Number(x.neg_n) > 0)) box.appendChild(el(`<p class="hint" style="margin:6px 0 0;">${red(esc(t('dw_neg_hint')))}</p>`));
+      }
+      box.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(fill('dw_note', {d: dayRepDate(r.records_from)}))}</p>`));
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('dw_hint'))}</p>`));
+  body.appendChild(box);
+  openSheet(t('d_dwatch'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
@@ -24010,6 +24291,369 @@ const GUIDE_TR = {
           ms:{t:'Eksport data',w:'Kehadiran, isi semula, kerosakan, pemeriksaan, cuti, tong, lawatan runner dan bank-in semuanya dieksport ke CSV mengikut bulan. App memapar kira-kira 3 bulan; data lama dieksport dengan memilih bulan.',s:['Saya → Eksport data','Pilih bulan dan tekan Eksport CSV yang berkenaan']}},
 };
 GUIDE_ITEMS.forEach(it=>{ const tr=GUIDE_TR[it.k]; if(tr){ if(tr.en) it.en=tr.en; if(tr.ms) it.ms=tr.ms; } });
+
+/* ---------- patch 306 (14 Dec 2026, owner "build onboarding A"): new staff onboarding in the App ----------
+   HR ticks "App onboarding" on a new staff record, prepares the letter of offer here and sends the invite (the WhatsApp
+   message now carries a join link that fills the code by itself). On first login the new person sees ONLY the onboarding
+   screen: (1) letter of offer -> sign, (2) personal data notice (PDPA, when the owner has switched it on), (3) CTOS consent
+   (draft until a lawyer reads it), (4) company rules -> sign, (5) training: 10 lessons + a 10-question quiz.
+   Until (1) is signed nothing else opens. After (1), the Clock tab opens; the rest of the App opens once every signature
+   that is switched on is done. Training never blocks work: it stays as a card on Home until the quiz is passed.
+   Signatures are saved only by the server function onb_sign (patch306_onboarding.sql): the text is copied from the server,
+   the IC is masked, nobody can edit or delete a signature. The offer (pay) is readable only by that person and HQ admins.
+   Sources: hr/onboarding/texts.js, hr/onboarding/quiz.js, hr/training/orientation.js (ORIENT is generated, see marker). */
+/* ORIENT:BEGIN generated by hr/onboarding/make_patch306.js - do not edit by hand */
+const ORIENT = {"version":"v1 · 14 Dec 2026","quizVersion":1,"modules":[{"id":1,"title":{"en":"Welcome to 24 Xpress","ms":"Selamat datang ke 24 Xpress","zh":"欢迎加入 24 Xpress"},"steps":[{"en":"We run 24-hour convenience stores, cafés and vending machines in Penang, under two companies: 24 Xpress Sdn Bhd (stores) and 24 Xpress F&B Sdn Bhd (cafés).","ms":"Kami mengendalikan kedai serbaneka 24 jam, kafe dan mesin layan diri di Pulau Pinang, di bawah dua syarikat: 24 Xpress Sdn Bhd (kedai) dan 24 Xpress F&B Sdn Bhd (kafe).","zh":"我们在槟城经营 24 小时便利店、咖啡厅和自动售货机，分两间公司：24 Xpress Sdn Bhd（便利店）和 24 Xpress F&B Sdn Bhd（咖啡厅）。"},{"en":"Your first contact is your store manager. HR (Shamani) handles leave, pay and documents. App problems go to the APP UPDATE GROUPS WhatsApp group.","ms":"Orang pertama untuk dihubungi ialah pengurus kedai anda. HR (Shamani) menguruskan cuti, gaji dan dokumen. Masalah App ke kumpulan WhatsApp APP UPDATE GROUPS.","zh":"有事先找店长。请假、工资、文件找 HR（Shamani）。App 有问题，发到 WhatsApp 群 APP UPDATE GROUPS。"},{"en":"Almost all work is recorded in the staff App: clock-in, roster, leave, goods receive, expiry, returns, faults, cash records. If it is not in the App, it did not happen.","ms":"Hampir semua kerja direkod dalam App staf: daftar masuk, jadual, cuti, terima barang, tarikh luput, pulangan, kerosakan, rekod tunai. Jika tiada dalam App, ia dianggap tidak berlaku.","zh":"几乎所有工作都记录在员工 App：打卡、排班、请假、收货、保质期、退货、报修、现金记录。App 里没有记录，就等于没有做。"},{"en":"Customers first: greet every customer, be polite, keep the store clean and tidy at all times.","ms":"Pelanggan didahulukan: sapa setiap pelanggan, bersopan, pastikan kedai bersih dan kemas sepanjang masa.","zh":"顾客第一：每位顾客都要打招呼，有礼貌，店面随时保持干净整齐。"}]},{"id":2,"title":{"en":"First-day papers","ms":"Dokumen hari pertama","zh":"第一天的文件"},"steps":[{"en":"Sign and return your offer letter. Your probation period and pay are in that letter.","ms":"Tandatangan dan pulangkan surat tawaran. Tempoh percubaan dan gaji anda ada dalam surat itu.","zh":"签好并交回聘请信（offer letter）。试用期和工资都写在信里。"},{"en":"Give HR your IC or passport copy and your bank account (HR gives a bank letter if you have no account). Salary is paid only into your own account.","ms":"Beri HR salinan IC atau pasport dan akaun bank anda (HR beri surat bank jika tiada akaun). Gaji dibayar hanya ke akaun anda sendiri.","zh":"把身份证或护照副本、银行户口交给 HR（没有户口，HR 会给开户信）。工资只会转进你自己的户口。"},{"en":"HR registers you with PERKESO and, if you pay tax, sends CP22 to LHDN. Foreign workers: HR records your passport, permit, FOMEMA and insurance expiry dates.","ms":"HR mendaftar anda dengan PERKESO dan, jika anda membayar cukai, menghantar CP22 kepada LHDN. Pekerja asing: HR merekod tarikh luput pasport, permit, FOMEMA dan insurans.","zh":"HR 会帮你登记 PERKESO；需要缴税的，HR 会向 LHDN 交 CP22。外籍员工：HR 会记录护照、准证、FOMEMA 和保险的到期日。"},{"en":"Collect your uniform and name tag. If you need more, your manager sends a Material request in the App.","ms":"Ambil uniform dan tag nama. Jika perlu lagi, pengurus hantar Permohonan bahan dalam App.","zh":"领制服和名牌。需要更多，店长在 App 发「物料申请」。"},{"en":"Read the Personal data notice in the App and tap \"I have read this notice\".","ms":"Baca Notis data peribadi dalam App dan tekan \"Saya telah membaca notis ini\".","zh":"在 App 读「个人资料通知」，然后按「我已阅读」。"}]},{"id":3,"title":{"en":"The App, clock-in and roster","ms":"App, daftar masuk dan jadual","zh":"App、打卡与排班"},"steps":[{"en":"Log in: type ONLY your staff code (e.g. C00123) and the invite code HQ sent to your own WhatsApp. Never share your code or PIN. After 5 wrong tries the App locks for a few minutes.","ms":"Log masuk: taip HANYA kod staf anda (cth. C00123) dan kod jemputan yang HQ hantar ke WhatsApp anda sendiri. Jangan kongsi kod atau PIN. Selepas 5 kali salah, App dikunci beberapa minit.","zh":"登入：只打你的员工编号（例如 C00123）和 HQ 发到你自己 WhatsApp 的邀请码。不要把编号或 PIN 给别人。错 5 次 App 会锁几分钟。"},{"en":"Clock in at the store before your shift starts, with a selfie or a photo of the shop. Clock out when you finish. Every shift, no exceptions.","ms":"Daftar masuk di kedai sebelum syif bermula, dengan swafoto atau gambar kedai. Daftar keluar bila habis. Setiap syif, tiada pengecualian.","zh":"上班前在店里打卡，拍自拍或店面照片。下班也要打卡。每一班都要，没有例外。"},{"en":"Forgot to punch? Send a Missed punch request with the real time and a reason. It counts only after your manager approves.","ms":"Terlupa daftar? Hantar permohonan Terlupa daftar dengan masa sebenar dan sebab. Dikira hanya selepas pengurus luluskan.","zh":"忘了打卡？发「补卡」申请，写真实时间和原因。店长批准后才算。"},{"en":"Your shifts are on Home and Schedule. To swap: Leave / Shift Swap Request → Shift swap; the colleague accepts, then the manager approves. Open shifts come as a notification.","ms":"Syif anda ada di Utama dan Jadual. Untuk tukar: Cuti / Tukar syif → Tukar syif; rakan terima, kemudian pengurus luluskan. Syif kosong datang sebagai notifikasi.","zh":"班表在「首页」和「排班」。要换班：请假／换班申请 → 换班；同事接受后店长批准。空班会发通知给你。"},{"en":"A red card on Home (late, no clock-out, worked without a shift) must be answered by you with the reason.","ms":"Kad merah di Utama (lewat, tiada daftar keluar, kerja tanpa syif) mesti dijawab sendiri dengan sebab.","zh":"首页出现红卡（迟到、没下班卡、没排班却上班），要自己写原因回复。"}]},{"id":4,"title":{"en":"Hours, pay and leave","ms":"Jam kerja, gaji dan cuti","zh":"工时、工资与请假"},"steps":[{"en":"Full-time: 9 hours at work = 8 paid hours + 1 hour break; the 6th day is a half day; more is overtime. Part-time: paid by the hour, rounded at 50 minutes (5h49 → 5, 5h50 → 6).","ms":"Sepenuh masa: 9 jam di tempat kerja = 8 jam dibayar + 1 jam rehat; hari ke-6 separuh hari; lebih ialah lebih masa. Separuh masa: dibayar ikut jam, dibundarkan pada 50 minit (5j49 → 5, 5j50 → 6).","zh":"全职：在店 9 小时 = 8 小时有薪 + 1 小时休息；第 6 天是半天；超过的是加班。兼职：按小时计薪，满 50 分钟算 1 小时（5 小时 49 分 → 5，5 小时 50 分 → 6）。"},{"en":"A shift with at least 60 minutes between 12 midnight and 7 am earns a night allowance.","ms":"Syif yang ada sekurang-kurangnya 60 minit antara 12 tengah malam dan 7 pagi dapat elaun malam.","zh":"班次在半夜 12 点到早上 7 点之间满 60 分钟，有夜班津贴。"},{"en":"Salary is paid from the 3rd and by law no later than the 7th of the next month. See your payslip in the App: Me → My payslips (PIN needed; only you can see it).","ms":"Gaji dibayar dari 3hb dan mengikut undang-undang tidak lewat dari 7hb bulan berikutnya. Lihat slip gaji dalam App: Saya → Slip gaji saya (perlu PIN; hanya anda boleh lihat).","zh":"工资从下个月 3 号开始发，依法最迟 7 号。工资单在 App：我的 → 我的工资单（要输入 PIN，只有你看得到）。"},{"en":"Annual leave: apply in the App at least 7 days ahead, or it becomes unpaid leave. Sick: tell your manager before the shift, apply within 3 days, keep the MC.","ms":"Cuti tahunan: mohon dalam App sekurang-kurangnya 7 hari lebih awal, jika tidak jadi cuti tanpa gaji. Sakit: beritahu pengurus sebelum syif, mohon dalam 3 hari, simpan MC.","zh":"年假：至少提前 7 天在 App 申请，否则变无薪假。病假：上班前先通知店长，3 天内在 App 申请，保留医生证明（MC）。"},{"en":"Absent without approved leave on the day before or after a public holiday = the holiday is not paid.","ms":"Tidak hadir tanpa cuti diluluskan sehari sebelum atau selepas cuti umum = cuti umum tidak dibayar.","zh":"公共假期前一天或后一天无故缺勤 = 那天公假没有薪水。"}]},{"id":5,"title":{"en":"Till and cash","ms":"Kaunter dan wang tunai","zh":"收银与现金"},"steps":[{"en":"Use ONLY your own POS login. Never sell under another person's name, and never let anyone use yours: every sale and every cash difference is tied to the login.","ms":"Guna HANYA log masuk POS anda sendiri. Jangan jual atas nama orang lain dan jangan benarkan orang guna log masuk anda: setiap jualan dan setiap beza tunai terikat pada log masuk.","zh":"只用你自己的 POS 帐号。绝不用别人的名字收银，也不让别人用你的：每一笔销售、每一个现金差额都记在帐号上。"},{"en":"Scan or ring up EVERY item, including free gifts and promotion items. Nothing leaves the store without going through the POS.","ms":"Imbas atau rekod SETIAP barang, termasuk hadiah percuma dan barang promosi. Tiada barang keluar dari kedai tanpa melalui POS.","zh":"每一样货都要扫描或输入 POS，包括赠品和促销品。任何货不经 POS 不能出店。"},{"en":"Count the float at the start of your shift and record it. Every refund and every cash paid-out (e.g. a supplier paid cash on delivery, a parcel rider) is recorded with the receipt or invoice number; over the limit the App shows, the manager approves.","ms":"Kira wang apungan pada awal syif dan rekod. Setiap bayaran balik dan setiap bayaran tunai keluar (cth. pembekal bayar semasa hantar, penghantar bungkusan) direkod dengan no. resit atau invois; melebihi had yang App tunjuk, pengurus luluskan.","zh":"开班先点备用金并记录。每一笔退款、每一笔现金支出（例如货到付款的供应商、送包裹的骑士）都要记录收据或发票号码；超过 App 显示的限额，要店长批准。"},{"en":"Shift change and cash pick-up (CSPU): both people count on their own, then confirm in the App. Keep the CSPU receipt. Never pay a difference from your own pocket: report it.","ms":"Pertukaran syif dan kutipan tunai (CSPU): kedua-dua orang kira sendiri, kemudian sahkan dalam App. Simpan resit CSPU. Jangan bayar beza dari poket sendiri: laporkan.","zh":"换班和收款（CSPU）：两个人各自点算，再在 App 确认。保留 CSPU 收据。现金有差额不要自己掏钱补，要报告。"},{"en":"A customer says the change was wrong after leaving the counter: stay calm, call the manager, check the till count. Do not argue and do not pay from your own money.","ms":"Pelanggan kata baki salah selepas meninggalkan kaunter: bertenang, panggil pengurus, semak kiraan kaunter. Jangan bertengkar dan jangan bayar dengan wang sendiri.","zh":"顾客离开柜台后说找错钱：保持冷静，叫店长，核对收银机现金。不要争吵，也不要自己掏钱。"},{"en":"Cigarettes: no sale under 18. Alcohol: no sale under 21. If the customer looks young, ask for the IC. No IC, no sale.","ms":"Rokok: tiada jualan bawah 18 tahun. Arak: tiada jualan bawah 21 tahun. Jika pelanggan nampak muda, minta IC. Tiada IC, tiada jualan.","zh":"香烟：未满 18 岁不卖。酒：未满 21 岁不卖。顾客看起来年轻就要看身份证。没有身份证，不卖。"}]},{"id":6,"title":{"en":"Receiving goods","ms":"Terima barang","zh":"收货"},"steps":[{"en":"Open Goods receive in the App and photograph the invoice or DO. The AI reads every line.","ms":"Buka Terima barang dalam App dan ambil gambar invois atau DO. AI membaca setiap baris.","zh":"在 App 打开「收货」，拍发票或送货单（DO），AI 会读出每一行。"},{"en":"Count the goods yourself BEFORE looking at the paper (blind count). Enter what you really counted.","ms":"Kira barang sendiri SEBELUM lihat kertas (kiraan buta). Masukkan kiraan sebenar.","zh":"先自己数货，再看纸上的数量（盲点）。按实际数到的数量填。"},{"en":"Short or damaged? Write it on the paper and in the App BEFORE you sign. Never sign without counting.","ms":"Kurang atau rosak? Tulis di kertas dan dalam App SEBELUM tandatangan. Jangan tandatangan tanpa mengira.","zh":"少货或坏货？签名前先写在送货单上和 App 里。没数过绝不签名。"},{"en":"Fresh goods (bread, milk...) need the expiry date. A red warning that the invoice is billed to another company: choose \"supplier re-issues\" or \"AI misread\" first.","ms":"Barang segar (roti, susu...) perlu tarikh luput. Amaran merah invois atas nama syarikat lain: pilih \"pembekal keluarkan semula\" atau \"AI salah baca\" dahulu.","zh":"新鲜货（面包、牛奶等）要填到期日。出现「发票开给别家公司」的红色警告，要先选「要供应商重开」或「AI 读错」。"},{"en":"Tap Send only when every line is checked. Supplier paid cash on delivery: record the pay-out at the till with the invoice number (Module 5).","ms":"Tekan Hantar hanya bila setiap baris disemak. Pembekal dibayar tunai semasa hantar: rekod bayaran keluar di kaunter dengan no. invois (Modul 5).","zh":"每一行都核对好才按「送出」。货到付现金的供应商：在收银机记录支出并写发票号码（第 5 课）。"}]},{"id":7,"title":{"en":"Shelves, prices, expiry and returns","ms":"Rak, harga, tarikh luput dan pulangan","zh":"货架、价格、保质期与退货"},"steps":[{"en":"Every item has a visible, correct price tag, and every shelf has a clear price label. No item without a price.","ms":"Setiap barang ada tanda harga yang jelas dan betul, dan setiap rak ada label harga yang jelas. Tiada barang tanpa harga.","zh":"每一样货都要有清楚正确的价钱标签，每个货架都要有清楚的价格牌。不可以有没标价的货。"},{"en":"Business licences and permits (liquor, MBPP and others) stay displayed near the cashier or the entrance.","ms":"Lesen dan permit perniagaan (arak, MBPP dan lain-lain) dipamerkan berhampiran juruwang atau pintu masuk.","zh":"营业执照和准证（酒牌、MBPP 等）要挂在收银台或门口看得到的地方。"},{"en":"Check the App Expiry check list every day. One day before expiry: 30% off. On the expiry day: 50% off. Put on the sticker, then tap Marked down.","ms":"Semak senarai Semak luput dalam App setiap hari. Sehari sebelum luput: diskaun 30%. Pada hari luput: diskaun 50%. Tampal pelekat, kemudian tekan Sudah diskaun.","zh":"每天按 App「保质期」列表检查。到期前一天打七折，到期当天打五折。贴上折扣贴纸，再按「已打折」。"},{"en":"Expired goods come off the shelf and become a disposal in the App with a photo, approved by the manager or HQ. Returns to a supplier are recorded the same way. Never throw away or take home goods without a record.","ms":"Barang luput diturunkan dan jadi pelupusan dalam App dengan gambar, diluluskan pengurus atau HQ. Pulangan kepada pembekal direkod dengan cara yang sama. Jangan buang atau bawa balik barang tanpa rekod.","zh":"过期货下架，在 App 记成报废并拍照，由店长或 HQ 批准。退货给供应商也一样记录。没有记录不可以丢掉，更不可以带回家。"}]},{"id":8,"title":{"en":"Safety, SOS and reports","ms":"Keselamatan, SOS dan laporan","zh":"安全、SOS 与报告"},"steps":[{"en":"In danger (robbery, fight, someone hurt): protect yourself first. Call 999, then press SOS in the App: your manager and HQ get your location at once. Never chase a robber.","ms":"Dalam bahaya (rompakan, pergaduhan, orang cedera): lindungi diri dahulu. Telefon 999, kemudian tekan SOS dalam App: pengurus dan HQ terima lokasi anda serta-merta. Jangan kejar perompak.","zh":"遇到危险（抢劫、打架、有人受伤）：先保护自己。打 999，再按 App 的 SOS，店长和 HQ 会马上收到你的位置。绝不追抢匪。"},{"en":"SOS is only for a real emergency, never for fun.","ms":"SOS hanya untuk kecemasan sebenar, bukan untuk main-main.","zh":"SOS 只在真正紧急时用，不可以开玩笑。"},{"en":"Broken fridge, aircon or POS: Report fault, with a photo. Customer complaint or accident: Incident.","ms":"Peti sejuk, penghawa dingin atau POS rosak: Lapor rosak, dengan gambar. Aduan pelanggan atau kemalangan: Insiden.","zh":"冰箱、冷气或 POS 坏了：「报修」并拍照。顾客投诉或意外：「客诉／事故」。"},{"en":"Fridge temperature out of range: record what you did, then measure again after 30 minutes.","ms":"Suhu peti sejuk luar julat: rekod tindakan anda, kemudian ukur semula selepas 30 minit.","zh":"冰箱温度不正常：记录你做了什么，30 分钟后再量一次。"}]},{"id":9,"title":{"en":"Points and the App lessons","ms":"Mata dan pelajaran App","zh":"积分与 App 学习小课"},"steps":[{"en":"Work done in the App earns points. 200 points = RM 1. Points never expire.","ms":"Kerja dalam App dapat mata. 200 mata = RM 1. Mata tidak luput.","zh":"在 App 做事有积分。200 分 = RM 1。积分永不过期。"},{"en":"To redeem: My points → Redeem → item → the App shows a code. At the POS: scan the item, pay with STAFF POINTS, scan the App code. Cigarettes and vapes cannot be redeemed.","ms":"Untuk tebus: Mata saya → Tebus → barang → App tunjuk kod. Di POS: imbas barang, bayar dengan STAFF POINTS, imbas kod App. Rokok dan vape tidak boleh ditebus.","zh":"兑换：我的积分 → 兑换 → 选货 → App 出现二维码。在 POS：扫货，付款选 STAFF POINTS，再扫 App 码。香烟和电子烟不能兑换。"},{"en":"In your first week, pass every lesson in the App (Lessons): Goods receive, Clock-in and roster, Expiry and disposal, Points, Safety. Each has 3 questions.","ms":"Dalam minggu pertama, lulus setiap pelajaran dalam App (Pelajaran): Terima barang, Daftar masuk dan jadual, Tarikh luput, Mata, Keselamatan. Setiap satu ada 3 soalan.","zh":"第一个星期内，把 App「学习小课」全部考过：收货、打卡与排班、临期与报废、积分、安全。每课 3 题。"}]},{"id":10,"title":{"en":"Conduct and leaving","ms":"Tatakelakuan dan berhenti kerja","zh":"行为守则与离职"},"steps":[{"en":"Follow the company SOP, hygiene and customer-service rules. If the authorities fine an outlet because a rule was not followed, the responsible staff bear the consequences (HR memo 003).","ms":"Ikut SOP syarikat, peraturan kebersihan dan khidmat pelanggan. Jika pihak berkuasa mendenda kedai kerana peraturan tidak diikut, staf yang bertanggungjawab menanggung akibatnya (memo HR 003).","zh":"遵守公司 SOP、卫生和顾客服务规定。如果因为没守规定而被执法单位罚款，负责的员工要承担后果（HR 备忘录 003）。"},{"en":"Keep company, customer and staff information private. Never post it outside the company. Your payslip and pay are private too.","ms":"Rahsiakan maklumat syarikat, pelanggan dan staf. Jangan sebarkan di luar syarikat. Slip gaji dan gaji anda juga sulit.","zh":"公司、顾客和同事的资料要保密，不可以发到外面。你的工资单和工资也是私人的。"},{"en":"Pay questions, complaints, harassment or a dispute: tell HR or the boss privately, never in a group chat.","ms":"Soalan gaji, aduan, gangguan atau pertikaian: beritahu HR atau bos secara peribadi, bukan dalam kumpulan.","zh":"工资问题、投诉、骚扰或纠纷：私下告诉 HR 或老板，不要在群里讲。"},{"en":"Resigning: give a signed letter to your manager with your last day. Notice is as in your contract (if silent, by law 4 weeks under 2 years' service). Then hand over, return the uniform, and HR settles leave and final pay.","ms":"Berhenti: beri surat bertandatangan kepada pengurus dengan hari terakhir. Notis ikut kontrak (jika tiada, ikut undang-undang 4 minggu bagi bawah 2 tahun khidmat). Kemudian serah tugas, pulangkan uniform, dan HR selesaikan cuti dan gaji akhir.","zh":"辞职：把签名的辞职信交给店长，写明最后上班日。通知期按合约（合约没写，依法服务未满 2 年是 4 个星期）。之后交接工作、交回制服，HR 结算假期和最后一个月工资。"}]}],"addons":[{"title":{"en":"Café crew – extra","ms":"Kru kafe – tambahan","zh":"咖啡厅员工 – 加课"},"steps":[{"en":"Typhoid vaccination and a food-handler course certificate before you start (HR helps you get them).","ms":"Suntikan tifoid dan sijil kursus pengendali makanan sebelum mula (HR bantu).","zh":"上班前要有伤寒针和食品处理课程证书（HR 会协助）。"},{"en":"Make drinks and food to the recipe card. Never use anything past its date. Record fridge temperatures and food expiry in the App.","ms":"Sediakan minuman dan makanan ikut kad resipi. Jangan guna apa-apa yang sudah luput. Rekod suhu peti sejuk dan tarikh luput dalam App.","zh":"饮品和餐点按配方卡做。过期的东西绝不使用。在 App 记录冰箱温度和食物保质期。"}]},{"title":{"en":"Vending restocker – extra","ms":"Pengisi mesin layan diri – tambahan","zh":"售货机补货员 – 加课"},"steps":[{"en":"Follow the factory site safety and ID rules. Record every machine visit and slot in the App; remove expired items.","ms":"Ikut peraturan keselamatan dan ID tapak kilang. Rekod setiap lawatan mesin dan slot dalam App; keluarkan barang luput.","zh":"遵守工厂的安全与识别证规定。每次到机器都在 App 记录每个货道；取出过期品。"},{"en":"Machine fault: report with photos. Van warning light: stop safely and report.","ms":"Mesin rosak: lapor dengan gambar. Lampu amaran van: berhenti dengan selamat dan lapor.","zh":"机器故障拍照报修。货车警示灯亮：安全停车并报告。"}]}],"quiz":[{"q":{"en":"Whose POS login may you use?","ms":"Log masuk POS siapa boleh anda guna?","zh":"你可以用谁的 POS 帐号？"},"o":[{"en":"A colleague's, when the store is busy","ms":"Rakan sekerja, bila kedai sibuk","zh":"店里忙的时候，用同事的"},{"en":"Only my own","ms":"Hanya saya sendiri","zh":"只用自己的"},{"en":"The manager's","ms":"Pengurus","zh":"店长的"}]},{"q":{"en":"You forgot to clock out. What do you do?","ms":"Anda terlupa daftar keluar. Apa anda buat?","zh":"忘了下班打卡，怎么办？"},"o":[{"en":"Ask a friend to clock out for me","ms":"Minta kawan daftar keluar untuk saya","zh":"叫朋友帮我打卡"},{"en":"Nothing","ms":"Tiada apa-apa","zh":"不用理"},{"en":"Send a Missed punch request in the App","ms":"Hantar permohonan Terlupa daftar dalam App","zh":"在 App 发补卡申请"}]},{"q":{"en":"How many days ahead do you apply for annual leave?","ms":"Berapa hari lebih awal mohon cuti tahunan?","zh":"年假要提前几天申请？"},"o":[{"en":"At least 7 days, or it becomes unpaid leave","ms":"Sekurang-kurangnya 7 hari, jika tidak jadi cuti tanpa gaji","zh":"至少 7 天，不然算无薪假"},{"en":"1 day is enough","ms":"1 hari cukup","zh":"1 天就够"},{"en":"No need to apply","ms":"Tak perlu mohon","zh":"不用申请"}]},{"q":{"en":"A delivery is 2 cartons short. What do you do?","ms":"Penghantaran kurang 2 kotak. Apa anda buat?","zh":"送货少了 2 箱，怎么办？"},"o":[{"en":"Sign first, tell the manager later","ms":"Tandatangan dulu, beritahu pengurus kemudian","zh":"先签名，以后再告诉店长"},{"en":"Write the shortage on the paper and in the App, then sign","ms":"Tulis kekurangan di kertas dan dalam App, kemudian tandatangan","zh":"在单子上和 App 写明少货，再签名"},{"en":"Throw the paper away","ms":"Buang kertas itu","zh":"把单子丢掉"}]},{"q":{"en":"A young-looking customer wants cigarettes. What do you do?","ms":"Pelanggan nampak muda mahu beli rokok. Apa anda buat?","zh":"看起来很年轻的顾客要买烟，怎么办？"},"o":[{"en":"Sell if they say they are 18","ms":"Jual jika dia kata umur 18","zh":"他说 18 岁就卖"},{"en":"Sell, it is not my problem","ms":"Jual, bukan masalah saya","zh":"照卖，不关我事"},{"en":"Ask for the IC. No IC, no sale","ms":"Minta IC. Tiada IC, tiada jualan","zh":"看身份证。没有身份证，不卖"}]},{"q":{"en":"At shift change the till is RM 10 short. What do you do?","ms":"Semasa tukar syif, kaunter kurang RM 10. Apa anda buat?","zh":"交班时钱柜少了 RM 10，怎么办？"},"o":[{"en":"Report it in the App. Never pay from my own pocket","ms":"Laporkan dalam App. Jangan bayar dari poket sendiri","zh":"在 App 报告。绝不自己掏钱补"},{"en":"Pay it from my own pocket","ms":"Bayar dari poket sendiri","zh":"自己掏钱补上"},{"en":"Say nothing","ms":"Diam sahaja","zh":"什么都不说"}]},{"q":{"en":"Bread expires tomorrow. What is the price today?","ms":"Roti luput esok. Berapa harga hari ini?","zh":"面包明天过期，今天怎么卖？"},"o":[{"en":"Full price","ms":"Harga penuh","zh":"原价"},{"en":"30% off","ms":"Diskaun 30%","zh":"打 7 折（减 30%）"},{"en":"Throw it away now","ms":"Buang sekarang","zh":"现在丢掉"}]},{"q":{"en":"There is a robbery at the store. What do you do?","ms":"Ada rompakan di kedai. Apa anda buat?","zh":"店里被抢劫，怎么办？"},"o":[{"en":"Stay safe, call 999, then press SOS in the App","ms":"Selamatkan diri, telefon 999, kemudian tekan SOS dalam App","zh":"先保护自己，打 999，再按 App 的 SOS"},{"en":"Chase the robber","ms":"Kejar perompak","zh":"追抢匪"},{"en":"Fight the robber","ms":"Lawan perompak","zh":"和抢匪打"}]},{"q":{"en":"Where do you record goods receive, faults and cash records?","ms":"Di mana anda rekod terima barang, kerosakan dan rekod tunai?","zh":"收货、故障和现金记录写在哪里？"},"o":[{"en":"Only on WhatsApp","ms":"Hanya di WhatsApp","zh":"只在 WhatsApp"},{"en":"In the staff App","ms":"Dalam App staf","zh":"在员工 App"},{"en":"No need to record","ms":"Tak perlu rekod","zh":"不用记录"}]},{"q":{"en":"You are sick and cannot come to work. What do you do?","ms":"Anda sakit dan tidak dapat datang kerja. Apa anda buat?","zh":"生病不能上班，怎么办？"},"o":[{"en":"Just do not come","ms":"Tak datang sahaja","zh":"不来就是了"},{"en":"Tell the manager next week","ms":"Beritahu pengurus minggu depan","zh":"下个星期再告诉店长"},{"en":"Tell the manager before the shift, apply in the App within 3 days and keep the MC","ms":"Beritahu pengurus sebelum syif, mohon dalam App dalam 3 hari dan simpan MC","zh":"上班前通知店长，3 天内在 App 申请，保留医生证明（MC）"}]}]};
+/* ORIENT:END */
+const ONB6_I18N = {
+  en:{o6_welcome:'Welcome to 24 Xpress, {name}', o6_intro:'Please finish these steps. Your letter of offer comes first.', o6_intro_sign:'You can already clock in. Finish the signatures to open the rest of the App.',
+      o6_s_offer:'Letter of offer', o6_s_pdpa:'Personal data notice', o6_s_ctos:'Consent to a credit and background check', o6_s_rules:'Company rules', o6_s_train:'Training: 10 lessons + quiz',
+      o6_wait_hr:'Waiting for HR', o6_tap:'Tap to start', o6_done:'Done', o6_go_clock:'Go to Clock in', o6_sign_btn:'Sign', o6_signed_at:'Signed ',
+      o6_view_copy:'View signed copy', o6_saving:'Saving…', o6_done_toast:'Signed, thank you', o6_err_already:'You have already signed this',
+      o6_err_draft:'This text is not switched on yet. HR will tell you.', o6_err_nooffer:'HR has not sent your letter yet.',
+      o6_train_hint:'Read each lesson and tap "I have read this". When all 10 are read, take the quiz. All 10 answers must be right; you can try again.',
+      o6_read_btn:'I have read this', o6_read:'Read', o6_quiz:'Quiz', o6_quiz_locked:'Read all 10 lessons first ({n}/10)', o6_quiz_submit:'Check my answers',
+      o6_quiz_pass:'Passed! Training done.', o6_quiz_wrong:'{n} answer(s) wrong (marked red). Read again and try once more.', o6_answer_all:'Please answer every question',
+      o6_addons:'If your job is café or vending, also read:', o6_home_card:'Finish your training: {n}/10 lessons read', o6_home_card_quiz:'Finish your training: take the quiz',
+      o6_hr_title:'App onboarding (HR)', o6_hr_flow:'New staff signs everything in the App', o6_hr_flow_hint:'On: at first login this person sees only the onboarding steps until they sign.',
+      o6_hr_offer:'Letter of offer', o6_hr_none:'Not prepared', o6_hr_draft:'Saved, not sent', o6_hr_sent:'Sent, waiting for signature', o6_hr_signed:'Signed',
+      o6_hr_prepare:'Prepare letter', o6_hr_edit:'Edit letter', o6_hr_preview:'Preview', o6_hr_send:'Send to staff', o6_hr_send_confirm:'Send this letter to the staff member? After they sign, it cannot be changed. A new version needs a new signature.',
+      o6_hr_signs:'Signed in the App', o6_hr_nosign:'Nothing signed yet', o6_hr_invite_hint:'Make the invite code on the staff record. The WhatsApp message now has a join link.',
+      o6_f_company:'Company', o6_f_job:'Job title', o6_f_store:'Store', o6_f_start:'Start date', o6_f_paytype:'Pay type', o6_f_monthly:'Monthly', o6_f_hourly:'Hourly (part-time)',
+      o6_f_amount:'Basic pay (RM)', o6_f_hours:'Hours per day', o6_f_rest:'Rest day', o6_f_prob:'Probation (months)', o6_f_save:'Save letter',
+      o6_err_fill:'Please fill every field', o6_err_minwage:'Below minimum wage (RM 1,700 a month / RM 8.72 an hour). Check the amount.', o6_draft_tag:'DRAFT - not checked by a lawyer',
+      o6_onb_ctos:'CTOS consent signed in the App', o6_onb_rules:'Company rules signed in the App', o6_onb_orient:'Orientation quiz passed in the App'},
+  ms:{o6_welcome:'Selamat datang ke 24 Xpress, {name}', o6_intro:'Sila selesaikan langkah-langkah ini. Surat tawaran anda dahulu.', o6_intro_sign:'Anda sudah boleh daftar masuk. Selesaikan tandatangan untuk membuka App sepenuhnya.',
+      o6_s_offer:'Surat tawaran', o6_s_pdpa:'Notis data peribadi', o6_s_ctos:'Persetujuan semakan kredit dan latar belakang', o6_s_rules:'Peraturan syarikat', o6_s_train:'Latihan: 10 pelajaran + kuiz',
+      o6_wait_hr:'Menunggu HR', o6_tap:'Ketik untuk mula', o6_done:'Siap', o6_go_clock:'Pergi ke Daftar masuk', o6_sign_btn:'Tandatangan', o6_signed_at:'Ditandatangani ',
+      o6_view_copy:'Lihat salinan bertandatangan', o6_saving:'Menyimpan…', o6_done_toast:'Sudah ditandatangan, terima kasih', o6_err_already:'Anda sudah tandatangan ini',
+      o6_err_draft:'Teks ini belum dibuka. HR akan beritahu anda.', o6_err_nooffer:'HR belum hantar surat anda.',
+      o6_train_hint:'Baca setiap pelajaran dan ketik "Saya sudah baca". Bila semua 10 sudah dibaca, jawab kuiz. Semua 10 jawapan mesti betul; boleh cuba lagi.',
+      o6_read_btn:'Saya sudah baca', o6_read:'Sudah baca', o6_quiz:'Kuiz', o6_quiz_locked:'Baca semua 10 pelajaran dahulu ({n}/10)', o6_quiz_submit:'Semak jawapan saya',
+      o6_quiz_pass:'Lulus! Latihan selesai.', o6_quiz_wrong:'{n} jawapan salah (tanda merah). Baca semula dan cuba lagi.', o6_answer_all:'Sila jawab semua soalan',
+      o6_addons:'Jika kerja anda di kafe atau mesin layan diri, baca juga:', o6_home_card:'Habiskan latihan anda: {n}/10 pelajaran dibaca', o6_home_card_quiz:'Habiskan latihan anda: jawab kuiz',
+      o6_hr_title:'Onboarding App (HR)', o6_hr_flow:'Staf baharu tandatangan semua dalam App', o6_hr_flow_hint:'Hidup: pada log masuk pertama orang ini hanya nampak langkah onboarding sehingga dia tandatangan.',
+      o6_hr_offer:'Surat tawaran', o6_hr_none:'Belum disediakan', o6_hr_draft:'Disimpan, belum dihantar', o6_hr_sent:'Dihantar, menunggu tandatangan', o6_hr_signed:'Sudah ditandatangan',
+      o6_hr_prepare:'Sediakan surat', o6_hr_edit:'Ubah surat', o6_hr_preview:'Pratonton', o6_hr_send:'Hantar kepada staf', o6_hr_send_confirm:'Hantar surat ini kepada staf? Selepas dia tandatangan, ia tidak boleh diubah. Versi baharu perlu tandatangan baharu.',
+      o6_hr_signs:'Ditandatangan dalam App', o6_hr_nosign:'Belum ada tandatangan', o6_hr_invite_hint:'Jana kod jemputan dalam rekod staf. Mesej WhatsApp kini ada pautan sertai.',
+      o6_f_company:'Syarikat', o6_f_job:'Jawatan', o6_f_store:'Kedai', o6_f_start:'Tarikh mula', o6_f_paytype:'Jenis gaji', o6_f_monthly:'Bulanan', o6_f_hourly:'Sejam (sambilan)',
+      o6_f_amount:'Gaji pokok (RM)', o6_f_hours:'Jam sehari', o6_f_rest:'Hari rehat', o6_f_prob:'Percubaan (bulan)', o6_f_save:'Simpan surat',
+      o6_err_fill:'Sila isi semua ruangan', o6_err_minwage:'Bawah gaji minimum (RM 1,700 sebulan / RM 8.72 sejam). Semak jumlah.', o6_draft_tag:'DRAF - belum disemak peguam',
+      o6_onb_ctos:'Persetujuan CTOS ditandatangan dalam App', o6_onb_rules:'Peraturan syarikat ditandatangan dalam App', o6_onb_orient:'Kuiz orientasi lulus dalam App'},
+  zh:{o6_welcome:'欢迎加入 24 Xpress，{name}', o6_intro:'请完成以下步骤。先看聘请信。', o6_intro_sign:'你已经可以打卡。签完以下文件，App 其他功能就会打开。',
+      o6_s_offer:'聘请信', o6_s_pdpa:'个人资料通知', o6_s_ctos:'信用及背景调查同意书', o6_s_rules:'公司守则', o6_s_train:'培训：10 课 + 测验',
+      o6_wait_hr:'等 HR', o6_tap:'点这里开始', o6_done:'完成', o6_go_clock:'去打卡', o6_sign_btn:'签名', o6_signed_at:'签于 ',
+      o6_view_copy:'看签名副本', o6_saving:'保存中…', o6_done_toast:'已签名，谢谢', o6_err_already:'你已经签过了',
+      o6_err_draft:'这份文件还没开放，HR 会通知你。', o6_err_nooffer:'HR 还没发你的聘请信。',
+      o6_train_hint:'每一课看完按「我看完了」。10 课都看完后做测验。10 题都要答对，可以重做。',
+      o6_read_btn:'我看完了', o6_read:'已看', o6_quiz:'测验', o6_quiz_locked:'先看完 10 课（{n}/10）', o6_quiz_submit:'对答案',
+      o6_quiz_pass:'及格！培训完成。', o6_quiz_wrong:'有 {n} 题答错（红色）。再看一遍，再试一次。', o6_answer_all:'每一题都要回答',
+      o6_addons:'如果你做咖啡厅或售货机，也要看：', o6_home_card:'完成培训：已看 {n}/10 课', o6_home_card_quiz:'完成培训：去做测验',
+      o6_hr_title:'App 入职（HR）', o6_hr_flow:'新员工在 App 签所有文件', o6_hr_flow_hint:'打开后：这个人第一次登入只看到入职步骤，签完才开放。',
+      o6_hr_offer:'聘请信', o6_hr_none:'还没准备', o6_hr_draft:'已保存，未发出', o6_hr_sent:'已发出，等签名', o6_hr_signed:'已签名',
+      o6_hr_prepare:'准备聘请信', o6_hr_edit:'修改聘请信', o6_hr_preview:'预览', o6_hr_send:'发给员工', o6_hr_send_confirm:'把这封信发给员工？员工签名后不能再改。新版本要重新签名。',
+      o6_hr_signs:'App 里已签', o6_hr_nosign:'还没有签名', o6_hr_invite_hint:'在员工资料里生成邀请码。WhatsApp 讯息现在带有登入链接。',
+      o6_f_company:'公司', o6_f_job:'职位', o6_f_store:'门店', o6_f_start:'上班日期', o6_f_paytype:'工资方式', o6_f_monthly:'月薪', o6_f_hourly:'时薪（兼职）',
+      o6_f_amount:'基本工资 (RM)', o6_f_hours:'每天工作小时', o6_f_rest:'休息日', o6_f_prob:'试用期（月）', o6_f_save:'保存聘请信',
+      o6_err_fill:'每一栏都要填', o6_err_minwage:'低过最低工资（月薪 RM 1,700 / 时薪 RM 8.72），请检查金额。', o6_draft_tag:'草稿 - 律师还没看过',
+      o6_onb_ctos:'App 里已签 CTOS 同意书', o6_onb_rules:'App 里已签公司守则', o6_onb_orient:'App 里入职测验及格'},
+};
+Object.keys(ONB6_I18N).forEach(l=>{ if(I18N[l]) Object.keys(ONB6_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = ONB6_I18N[l][k]; }); });
+
+const ONB6_COMPANY = {retail:{name:'24 Xpress Sdn Bhd', no:'986427-K'}, fnb:{name:'24 Xpress F&B Sdn Bhd', no:''}};
+function onbFlowOn(e){ return !!(e && e.onbFlow === true && e.active !== false); }
+function onbLoaded(){ return !!(S.onbTextsLoaded && S.onbDocsLoaded && S.onbSignsLoaded); }
+function onbText(kind){ return (S.onbTexts || []).find(x => x.id === kind) || null; }
+function onbOffer(empId){ return (S.onbDocs || []).find(x => x.id === 'offer__' + empId) || null; }
+function onbSignOf(kind, empId, ver){ return (S.onbSigns || []).find(x => x.kind === kind && x.employeeId === empId && (ver == null || String(x.version) === String(ver))) || null; }
+function onbLang(){ return S.lang === 'zh' ? 'zh' : (S.lang === 'ms' ? 'ms' : 'en'); }
+function orientRead(empId){ try{ const v = JSON.parse(LS.get('orient_read:' + empId) || '[]'); return Array.isArray(v) ? v : []; }catch(e){ return []; } }
+function orientPassed(e){
+  if(!e) return false;
+  if(currentEmployee() && e.id === currentEmployee().id) return !!(S.lessonsDone && (S.lessonsDone.ids || []).includes('orient'));
+  const lp = S.lessonProg && S.lessonProg.by[e.id]; return lp ? lp.includes('orient') : false;
+}
+function onbSteps(e){
+  const off = onbOffer(e.id), ct = onbText('ctos'), ru = onbText('rules');
+  const signed = (kind, doc) => !!(doc && onbSignOf(kind, e.id, doc.version));
+  return [
+    {k:'offer', ready: !!(off && off.status === 'sent'), done: signed('offer', off), gate:true},
+    {k:'pdpa',  ready: pdpaOn(), done: pdpaOn() && !!pdpaAckedBy(e.id), gate:true},
+    {k:'ctos',  ready: !!(ct && ct.draft === false), done: signed('ctos', ct), gate:true},
+    {k:'rules', ready: !!(ru && ru.draft === false), done: signed('rules', ru), gate:true},
+    {k:'train', ready:true, done: orientPassed(e), gate:false},
+  ];
+}
+// '' = no gate; 'offer' = only the onboarding screen; 'sign' = onboarding screen + Clock tab
+function onbGate(e){
+  if(!onbFlowOn(e) || isAdmin() || !onbLoaded()) return '';
+  const st = onbSteps(e);
+  if(!st[0].done) return 'offer';
+  return st.some(s => s.gate && s.ready && !s.done) ? 'sign' : '';
+}
+function onbMyLessons(){
+  if(S.onbLsnAsked) return; S.onbLsnAsked = true;
+  rpc('my_lessons').then(r => { const had = orientPassed(currentEmployee()); S.lessonsDone = {at: Date.now(), ids: Array.isArray(r) ? r : [], loading: false}; if(orientPassed(currentEmployee()) !== had) renderApp(); }).catch(() => {});
+}
+function onboardingView(gate){
+  const e = currentEmployee(), c = el('<div></div>');
+  onbMyLessons();
+  c.appendChild(el(`<h2 class="sec" style="margin-top:14px;">${esc(t('o6_welcome').split('{name}').join(e.name || ''))}</h2>`));
+  c.appendChild(el(`<p class="hint" style="margin:0 0 10px;">${esc(gate === 'sign' ? t('o6_intro_sign') : t('o6_intro'))}</p>`));
+  const list = el('<div class="list"></div>');
+  onbSteps(e).forEach((s, i) => {
+    const pill = s.done ? `<span class="pill ok">✓ ${esc(t('o6_done'))}</span>` : (s.ready ? `<span class="pill critical">${esc(t('o6_tap'))}</span>` : `<span class="pill n">${esc(t('o6_wait_hr'))}</span>`);
+    const sub = s.k === 'train' && !s.done ? t('o6_home_card').split('{n}').join(String(orientRead(e.id).length)) : '';
+    const row = el(`<div class="list-row"><span class="avatar">${i + 1}</span><div class="lr-main"><div class="lr-title">${esc(t('o6_s_' + s.k))}</div>${sub ? `<div class="lr-sub">${esc(sub)}</div>` : ''}</div>${pill}</div>`);
+    if(s.ready || s.done) row.onclick = () => openOnbStep(s.k);
+    list.appendChild(row);
+  });
+  c.appendChild(list);
+  if(gate === 'sign'){ const b = el(`<button class="btn primary block" style="margin-top:14px;">⏱ ${esc(t('o6_go_clock'))}</button>`); b.onclick = () => { location.hash = '#clock'; }; c.appendChild(b); }
+  return c;
+}
+function openOnbStep(k){
+  if(k === 'pdpa') return openPdpaNotice({});
+  if(k === 'train') return openOrientation();
+  return openOnbDoc(k);
+}
+function onbSentence(kind, e, lang){
+  const L = lang || onbLang(), mask = esignMask(e), pp = esignIsPassport(e);
+  const id = pp ? ({zh:'护照', ms:'Pasport', en:'Passport'})[L] : ({zh:'身份证', ms:'No. KP', en:'IC'})[L];
+  const ic = mask || ({zh:'（未登记）', ms:'(tiada dalam rekod)', en:'(not on file)'})[L];
+  const tp = {
+    offer:{en:'I, {name}, {id} {ic}, have read this letter of offer and accept its terms.', ms:'Saya, {name}, {id} {ic}, telah membaca surat tawaran ini dan menerima syarat-syaratnya.', zh:'本人 {name}（{id} {ic}）已阅读这封聘请信，并接受信中的条件。'},
+    ctos:{en:'I, {name}, {id} {ic}, have read and give the consent written above.', ms:'Saya, {name}, {id} {ic}, telah membaca dan memberi persetujuan seperti di atas.', zh:'本人 {name}（{id} {ic}）已阅读并给予以上同意。'},
+    rules:{en:'I, {name}, {id} {ic}, have read the company rules and agree to follow them.', ms:'Saya, {name}, {id} {ic}, telah membaca peraturan syarikat dan bersetuju untuk mematuhinya.', zh:'本人 {name}（{id} {ic}）已阅读公司守则，并同意遵守。'}}[kind][L];
+  return tp.split('{name}').join(e.name || '').split('{id}').join(id).split('{ic}').join(ic);
+}
+function openOnbDoc(kind){
+  const e = currentEmployee(); if(!e) return;
+  const doc = kind === 'offer' ? onbOffer(e.id) : onbText(kind);
+  if(!doc){ toast(t(kind === 'offer' ? 'o6_err_nooffer' : 'o6_err_draft')); return; }
+  let lang = onbLang();
+  const body = el('<div></div>');
+  const draw = () => {
+    body.innerHTML = '';
+    let text = '';
+    if(kind === 'offer') text = doc.body || '';
+    else {
+      const chips = el('<div class="chiprow" style="margin-bottom:8px;"></div>');
+      [['ms','Bahasa Malaysia'],['en','English'],['zh','中文']].forEach(([k, l]) => { const ch = el(`<button class="chip ${lang === k ? 'on' : ''}">${esc(l)}</button>`); ch.onclick = () => { lang = k; draw(); }; chips.appendChild(ch); });
+      body.appendChild(chips);
+      text = (doc.body && (doc.body[lang] || doc.body.en)) || '';
+    }
+    body.appendChild(el(`<div style="font-size:13.5px; line-height:1.55;">${pdpaHtml(text)}</div>`));
+    const done = onbSignOf(kind, e.id, doc.version);
+    const box = el(`<div class="card" style="margin-top:12px; border:2px solid var(--accent,#2E6F91);"></div>`);
+    if(done){
+      box.appendChild(el(`<div><span class="pill ok">${esc(t('o6_signed_at'))}${esc(fmtDateTime(done.signedAt))}</span></div>`));
+      box.appendChild(el(`<p style="margin:8px 0; white-space:normal;">${esc(done.sentence || '')}</p>`));
+      const v = el(`<button class="btn block">${esc(t('o6_view_copy'))}</button>`); v.onclick = () => openSignedCopy(onbCopyRec(done), 'onbSignPics'); box.appendChild(v);
+    } else {
+      box.appendChild(el(`<p style="margin:0 0 4px; white-space:normal; font-weight:700;">${esc(onbSentence(kind, e, kind === 'offer' ? 'en' : lang))}</p>`));
+      const pad = esignPad(); box.appendChild(pad);
+      const b = el(`<button class="btn primary block" style="margin-top:8px;">${esc(t('o6_sign_btn'))}</button>`);
+      b.onclick = () => onbSubmit(kind, pad, b, kind === 'offer' ? 'en' : lang);
+      box.appendChild(b);
+    }
+    body.appendChild(box);
+  };
+  draw();
+  openSheet(kind === 'offer' ? (doc.title || t('o6_s_offer')) : ((doc.title && (doc.title[lang] || doc.title.en)) || t('o6_s_' + kind)), body);
+}
+async function onbSubmit(kind, pad, btn, lang){
+  if(!pad.hasInk()){ toast(t('esign_need_ink')); return; }
+  btn.disabled = true; btn.textContent = t('o6_saving');
+  const png = pad.png();
+  let geo = null; try{ geo = await Promise.race([getGeo(), new Promise(r => setTimeout(() => r(null), 9000))]); }catch(err){ geo = null; }
+  const g = geo && !geo.error && isFinite(geo.lat) && isFinite(geo.lng) ? geo : null;
+  try{
+    const rec = await rpc('onb_sign', {p_kind:kind, p_sig:png, p_lang:lang, p_lat:g ? g.lat : null, p_lng:g ? g.lng : null, p_acc:g && g.accuracy != null ? g.accuracy : null});
+    if(rec && rec.id && !(S.onbSigns || []).some(x => x.id === rec.id)) S.onbSigns = (S.onbSigns || []).concat([rec]);
+    toast(t('o6_done_toast')); closeSheet(); renderApp();
+  }catch(err){
+    const m = String((err && err.message) || '');
+    toast(/already_signed/.test(m) ? t('o6_err_already') : /draft_text/.test(m) ? t('o6_err_draft') : /no_offer/.test(m) ? t('o6_err_nooffer') : dbErrMsg(err));
+    btn.disabled = false; btn.textContent = t('o6_sign_btn');
+  }
+}
+// the printable copy reuses the memo e-sign page: same fields, different collection for the picture
+function onbCopyRec(sg){ return Object.assign({}, sg, {memoTitle: sg.docTitle, memoBody: sg.docBody, memoAuthorName: 'HR', memoCreatedAt: sg.docAt || sg.signedAt}); }
+function otx(x){ return (x && (x[onbLang()] || x.en)) || ''; }
+function openOrientation(){
+  const e = currentEmployee(); if(!e) return;
+  const body = el('<div></div>');
+  const draw = () => {
+    body.innerHTML = '';
+    const read = new Set(orientRead(e.id)), passed = orientPassed(e);
+    body.appendChild(el(`<p class="hint" style="margin:0 0 8px;">${esc(t('o6_train_hint'))}</p>`));
+    const list = el('<div class="list"></div>');
+    ORIENT.modules.forEach(m => {
+      const r = el(`<div class="list-row"><span class="avatar">${m.id}</span><div class="lr-main"><div class="lr-title">${esc(otx(m.title))}</div></div>${read.has(m.id) ? `<span class="pill ok">✓ ${esc(t('o6_read'))}</span>` : ''}</div>`);
+      r.onclick = () => openOrientModule(m, () => draw()); list.appendChild(r);
+    });
+    body.appendChild(list);
+    if(ORIENT.addons.length){
+      body.appendChild(el(`<p class="hint" style="margin:10px 0 4px;">${esc(t('o6_addons'))}</p>`));
+      const al = el('<div class="list"></div>');
+      ORIENT.addons.forEach(a => { const r = el(`<div class="list-row"><div class="lr-main"><div class="lr-title" style="font-weight:500;">${esc(otx(a.title))}</div></div></div>`); r.onclick = () => openOrientModule(a, null); al.appendChild(r); });
+      body.appendChild(al);
+    }
+    const n = ORIENT.modules.filter(m => read.has(m.id)).length, all = n >= ORIENT.modules.length;
+    const q = el(`<button class="btn ${passed ? '' : 'primary'} block" style="margin-top:12px;">${passed ? '✓ ' + esc(t('o6_quiz_pass')) : (all ? '📝 ' + esc(t('o6_quiz')) : esc(t('o6_quiz_locked').split('{n}').join(String(n))))}</button>`);
+    q.disabled = passed || !all;
+    q.onclick = () => openOrientQuiz();
+    body.appendChild(q);
+  };
+  draw();
+  openSheet(t('o6_s_train'), body);
+}
+function openOrientModule(m, after){
+  const e = currentEmployee();
+  const body = el(`<div><ol style="margin:0; padding-left:20px; font-size:14px; line-height:1.55;">${m.steps.map(s => `<li style="margin-bottom:8px;">${esc(otx(s))}</li>`).join('')}</ol></div>`);
+  if(m.id){
+    const b = el(`<button class="btn primary block" style="margin-top:10px;">✓ ${esc(t('o6_read_btn'))}</button>`);
+    b.onclick = () => { const r = new Set(orientRead(e.id)); r.add(m.id); LS.set('orient_read:' + e.id, JSON.stringify([...r])); closeSheet(); setTimeout(() => { openOrientation(); }, 200); };
+    body.appendChild(b);
+  }
+  closeSheet(); setTimeout(() => openSheet(otx(m.title), body), 150);
+}
+function openOrientQuiz(){
+  const picks = ORIENT.quiz.map(() => -1);
+  const body = el(`<div><div class="oq"></div><div class="sheet-foot"><button class="btn primary block">${esc(t('o6_quiz_submit'))}</button></div></div>`);
+  const qbox = body.querySelector('.oq');
+  ORIENT.quiz.forEach((x, qi) => {
+    const card = el(`<div class="card" data-q="${qi}" style="margin-bottom:8px;"><div style="font-weight:800; margin-bottom:6px;">${qi + 1}. ${esc(otx(x.q))}</div></div>`);
+    x.o.forEach((o, ai) => {
+      const b = el(`<button type="button" class="chip" style="display:block; width:100%; text-align:left; margin:4px 0; white-space:normal;">${esc(otx(o))}</button>`);
+      b.onclick = () => { picks[qi] = ai; card.querySelectorAll('button').forEach((y, yi) => y.classList.toggle('on', yi === ai)); card.style.borderColor = ''; };
+      card.appendChild(b);
+    });
+    qbox.appendChild(card);
+  });
+  const sub = body.querySelector('.sheet-foot button');
+  sub.onclick = async () => {
+    if(picks.some(p => p < 0)){ toast(t('o6_answer_all')); return; }
+    sub.disabled = true;
+    try{
+      const r = await rpc('lesson_pass', {p_lesson:'orient', p_version:ORIENT.quizVersion || 1, p_answers:picks});
+      if(r && r.passed){
+        S.lessonsDone = {at: Date.now(), ids: [...new Set(((S.lessonsDone && S.lessonsDone.ids) || []).concat(['orient']))], loading: false};
+        toast(t('o6_quiz_pass')); closeSheet(); renderApp();
+      } else {
+        const wrong = (r && Array.isArray(r.wrong)) ? r.wrong : [];
+        qbox.querySelectorAll('[data-q]').forEach(cd => { cd.style.borderColor = wrong.includes(Number(cd.dataset.q)) ? 'var(--bad,#C1392B)' : ''; });
+        toast(t('o6_quiz_wrong').split('{n}').join(String(wrong.length))); sub.disabled = false;
+      }
+    }catch(err){ toast(dbErrMsg(err)); sub.disabled = false; }
+  };
+  closeSheet(); setTimeout(() => openSheet(t('o6_quiz'), body), 150);
+}
+// Home card while training is not finished (never blocks)
+function onbTrainCard(){
+  const e = currentEmployee();
+  if(!onbFlowOn(e) || isAdmin() || !onbLoaded() || orientPassed(e)) return null;
+  onbMyLessons();
+  const n = ORIENT.modules.filter(m => orientRead(e.id).includes(m.id)).length;
+  const c = el(`<div class="card" style="border:2px solid var(--warn,#B5731A); cursor:pointer; margin-bottom:10px;"><div style="font-weight:900;">📘 ${esc(n >= ORIENT.modules.length ? t('o6_home_card_quiz') : t('o6_home_card').split('{n}').join(String(n)))}</div></div>`);
+  c.onclick = () => openOrientation();
+  return c;
+}
+/* ---- HR side: inside the new-staff checklist sheet (admins only; the offer has the pay) ---- */
+function onbOfferBody(v, emp){
+  const co = ONB6_COMPANY[v.company] || ONB6_COMPANY.retail;
+  const mask = (esignMask(emp) || '(not on file)').replace(/\*/g, '•');   // '*' would be read as bold
+  const pay = v.payType === 'hourly' ? `RM ${v.amount} per hour` : `RM ${v.amount} per month`;
+  const payMs = v.payType === 'hourly' ? `RM ${v.amount} sejam` : `RM ${v.amount} sebulan`;
+  return `**DRAFT - not checked by a lawyer**
+
+**${co.name}**${co.no ? ' (' + co.no + ')' : ''}
+
+Dear ${emp.name} (${esignIsPassport(emp) ? 'Passport' : 'IC'} ${mask}),
+
+We are pleased to offer you employment with **${co.name}** on the terms below. This letter, once accepted, is your written contract of service under section 10 of the Employment Act 1955.
+
+- **Position:** ${v.job} at ${v.store} (the Company may transfer you to another outlet within Penang on reasonable notice).
+- **Start date:** ${v.start}
+- **Probation:** ${v.prob} months; confirmation in writing. The Company may extend probation once, in writing, by up to 3 months.
+- **Basic wage:** ${pay}, paid by bank transfer not later than the 7th day after the end of the wage period (EA s.19). Never below the statutory minimum wage (RM 1,700 per month / RM 8.72 per hour, Minimum Wages Order 2024).
+- **Hours of work:** ${v.hours} hours per day, not more than 45 hours a week (EA s.60A); shift rosters are set by the store manager in the staff App. Rest day each week: ${v.rest}.
+- **Overtime:** 1.5 times the hourly rate on a working day, 2 times on a rest day and 3 times on a public holiday, as recorded by the staff App clock-in.
+- **Public holidays:** 11 gazetted public holidays a year as listed in the Company's annual memo, including the five compulsory days (EA s.60D).
+- **Annual leave:** 8 days (service under 2 years), 12 days (2 to under 5 years), 16 days (5 years and above) per year of service (EA s.60E); prorated in the first year; applied for in the staff App at least 7 days ahead.
+- **Sick leave:** 14 / 18 / 22 days by the same service bands, and 60 days hospitalisation, on a registered medical practitioner's certificate (EA s.60F).
+- **Maternity / paternity:** 98 consecutive days maternity leave (EA s.37); 7 consecutive days paternity leave for a married male employee, up to 5 confinements (EA s.60FA).
+- **Statutory contributions:** EPF, SOCSO and EIS are deducted and contributed as required by law; PCB where applicable.
+- **Termination:** either party may end this contract by written notice of 4 weeks (service under 2 years), 6 weeks (2 to under 5 years) or 8 weeks (5 years and above), or payment in lieu (EA s.12). Misconduct is dealt with after due inquiry (EA s.14).
+- **Duties and conduct:** you will follow the Company rules, till and cash procedures and the staff App. Uniform and name tag are provided and must be returned on leaving.
+- **Personal data:** your personal data is processed as described in the Staff Personal Data Notice (PDPA 2010).
+
+**Ringkasan Bahasa Malaysia (jika bercanggah, versi Bahasa Inggeris dipakai)**
+
+- **Jawatan:** ${v.job} di ${v.store}. **Tarikh mula:** ${v.start}. **Percubaan:** ${v.prob} bulan.
+- **Gaji pokok:** ${payMs}, dibayar melalui pindahan bank selewat-lewatnya hari ke-7 selepas tempoh gaji.
+- **Waktu kerja:** ${v.hours} jam sehari, tidak melebihi 45 jam seminggu. **Hari rehat:** ${v.rest}.
+- **Cuti, kerja lebih masa, caruman dan penamatan:** seperti dalam versi Bahasa Inggeris di atas.
+
+for **${co.name}**, Director`;
+}
+function openOfferForm(emp){
+  const cur = onbOffer(emp.id), v0 = (cur && cur.fields) || {};
+  const f = [
+    {key:'company', label:t('o6_f_company'), type:'select', options:[{v:'retail', l:ONB6_COMPANY.retail.name}, {v:'fnb', l:ONB6_COMPANY.fnb.name}]},
+    {key:'job', label:t('o6_f_job'), ph:'Store Assistant / Cashier'},
+    {key:'store', label:t('o6_f_store'), default: emp.homeBranch || ''},
+    {key:'start', label:t('o6_f_start'), type:'date', default: emp.joinDate || ''},
+    {key:'payType', label:t('o6_f_paytype'), type:'select', options:[{v:'monthly', l:t('o6_f_monthly')}, {v:'hourly', l:t('o6_f_hourly')}]},
+    {key:'amount', label:t('o6_f_amount'), type:'number', step:'0.01'},
+    {key:'hours', label:t('o6_f_hours'), type:'number', default:'8'},
+    {key:'rest', label:t('o6_f_rest'), ph:'1 day a week, set in the roster'},
+    {key:'prob', label:t('o6_f_prob'), type:'number', default:'3'},
+  ];
+  const body = el('<div>' + fieldsHTML(f, v0) + '</div>');
+  const foot = el(`<div class="sheet-foot"><button class="btn primary block">${esc(t('o6_f_save'))}</button></div>`);
+  foot.querySelector('button').onclick = async () => {
+    const v = readFields(body, f);
+    if(f.some(x => !String(v[x.key] == null ? '' : v[x.key]).trim())){ toast(t('o6_err_fill')); return; }
+    const amt = Number(v.amount);
+    if(!(amt > 0) || (v.payType === 'hourly' ? amt < 8.72 : amt < 1700)){ if(!confirm(t('o6_err_minwage'))) return; }
+    v.amount = amt.toLocaleString('en-MY', {minimumFractionDigits:2, maximumFractionDigits:2});
+    const ver = !cur ? '1' : (onbSignOf('offer', emp.id, cur.version) ? String((Number(cur.version) || 1) + 1) : String(cur.version || '1'));
+    const doc = {id:'offer__' + emp.id, kind:'offer', employeeId: emp.id, employeeName: emp.name, title:'Letter of Offer / Surat Tawaran Pekerjaan',
+      fields: v, body: onbOfferBody(v, emp), version: ver, status:'draft', savedAt: new Date().toISOString(), savedBy: currentEmployee().name};
+    try{ await S.db.doc('onbDocs/offer__' + emp.id).set(doc); toast(t('toast_saved')); closeSheet(); setTimeout(() => openOnboardingSheet(emp), 200); }
+    catch(err){ toast(dbErrMsg(err)); }
+  };
+  body.appendChild(foot);
+  closeSheet(); setTimeout(() => openSheet(t('o6_hr_offer') + ' · ' + (emp.name || ''), body), 150);
+}
+function onbHrBlock(e, rerender){
+  const w = el(`<div class="card" style="margin-top:12px;"><div class="lr-title">${esc(t('o6_hr_title'))}</div></div>`);
+  const row = el(`<div class="list-row"><div class="lr-main"><div class="lr-title" style="font-weight:500;">${esc(t('o6_hr_flow'))}</div><div class="lr-sub" style="white-space:normal;">${esc(t('o6_hr_flow_hint'))}</div></div></div>`);
+  row.appendChild(toggleSwitch(onbFlowOn(e), async (v) => { try{ await S.db.doc('employees/' + e.id).update({onbFlow: !!v}); toast(t('toast_saved')); rerender(); }catch(err){ toast(dbErrMsg(err)); rerender(); } }));
+  w.appendChild(row);
+  const off = onbOffer(e.id), sg = off && onbSignOf('offer', e.id, off.version);
+  const st = !off ? t('o6_hr_none') : sg ? t('o6_hr_signed') : off.status === 'sent' ? t('o6_hr_sent') : t('o6_hr_draft');
+  w.appendChild(el(`<div class="lr-sub" style="margin-top:8px;"><b>${esc(t('o6_hr_offer'))}</b>: <span class="pill ${sg ? 'ok' : (off ? 'n' : 'critical')}">${esc(st)}</span>${off ? ' · v' + esc(off.version) : ''}</div>`));
+  const btns = el('<div class="row" style="flex-wrap:wrap; gap:6px; margin-top:8px;"></div>');
+  if(!sg){ const b = el(`<button class="btn sm ${off ? '' : 'primary'}">${esc(off ? t('o6_hr_edit') : t('o6_hr_prepare'))}</button>`); b.onclick = () => openOfferForm(e); btns.appendChild(b); }
+  if(off){ const b = el(`<button class="btn sm">${esc(t('o6_hr_preview'))}</button>`); b.onclick = () => openSheet(off.title || t('o6_hr_offer'), el(`<div style="font-size:13.5px; line-height:1.55;">${pdpaHtml(off.body || '')}</div>`)); btns.appendChild(b); }
+  if(off && !sg && off.status !== 'sent'){
+    const b = el(`<button class="btn sm primary">${esc(t('o6_hr_send'))}</button>`);
+    b.onclick = async () => { if(!confirm(t('o6_hr_send_confirm'))) return; try{ await S.db.doc('onbDocs/offer__' + e.id).update({status:'sent', sentAt: new Date().toISOString(), sentBy: currentEmployee().name}); toast(t('toast_saved')); rerender(); }catch(err){ toast(dbErrMsg(err)); } };
+    btns.appendChild(b);
+  }
+  w.appendChild(btns);
+  const signs = (S.onbSigns || []).filter(x => x.employeeId === e.id);
+  w.appendChild(el(`<div class="lr-sub" style="margin-top:10px;"><b>${esc(t('o6_hr_signs'))}</b>${signs.length ? '' : ': ' + esc(t('o6_hr_nosign'))}</div>`));
+  signs.forEach(s => { const r = el(`<div class="list-row"><div class="lr-main"><div class="lr-title" style="font-weight:500;">${esc(t('o6_s_' + s.kind))} · v${esc(s.version)}</div><div class="lr-sub">${esc(fmtDateTime(s.signedAt))}</div></div><span class="pill n">${esc(t('esign_print'))}</span></div>`); r.onclick = () => openSignedCopy(onbCopyRec(s), 'onbSignPics'); w.appendChild(r); });
+  w.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(t('o6_hr_invite_hint'))}</p>`));
+  return w;
+}
+// the invite link: ?join=<invite code> fills the code box and continues by itself (once per page load)
+function onbJoinCode(){ try{ const c = new URLSearchParams(location.search).get('join'); return c && /^[A-Za-z0-9-]{4,20}$/.test(c) ? c : ''; }catch(e){ return ''; } }
+function onbJoinClear(){ try{ const u = new URL(location.href); u.searchParams.delete('join'); history.replaceState(null, '', u.pathname + u.search + u.hash); }catch(e){} }
 
 /* ============================ START ============================ */
 document.addEventListener('DOMContentLoaded', ()=>{
