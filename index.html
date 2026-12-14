@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-14.404';
+const APP_BUILD = '2026-12-15.405';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -18512,7 +18512,7 @@ function snapDueCard(b){
   const dt = snapDueLoad(b, today), dy = snapDueLoad(b, yday);
   const mt = snapDueMissing(dt), my = snapDueMissing(dy);
   const n = mt.items.length + my.items.length + my.pays.length;
-  const chips = (dt && dt.items || []).map(x => `<span class="pill ${x.done ? 'ok' : 'warn'}">${x.done ? '✓' : '✗'} ${esc(sdocLabel(x.key))}</span>`).join(' ');
+  const chips = (dt && dt.items || []).map(x => `<span class="pill ${x.done ? 'ok' : 'warn'}" style="display:inline-block; max-width:100%; white-space:normal; margin:2px 0;">${x.done ? '✓' : '✗'} ${esc(sdocLabel(x.key))}</span>`).join(' ');
   const card = el(`<div class="card" data-s1-home style="border:2px solid ${n ? 'var(--warn,#B5731A)' : 'var(--accent,#2E6F91)'}; margin-bottom:10px;">
     <div class="row" style="gap:10px; align-items:center;"><button class="btn primary" data-s1-go style="font-size:17px; min-height:52px; flex:none;">📷 ${esc(t('s1_title'))}</button>
     <div style="flex:1; min-width:0; cursor:pointer;" data-s1-list><div style="font-weight:900;">${esc(n ? t('s1_due_n').split('{n}').join(String(n)) : t('s1_due_ok'))}</div>
