@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-15.408';
+const APP_BUILD = '2026-12-15.409';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -13753,7 +13753,7 @@ function recvNeedArrival(draft){
   if((S.arrivalAsk || {})[draft.id]) return true;                 // the server asked (its clock decides)
   const inv = recvInvDate(draft), td = klToday();
   if(!inv || inv > td) return false;
-  return dayDiff(inv, td) >= 2 || inv.slice(0, 7) < td.slice(0, 7);
+  return dayDiff(inv, td) >= 1 || inv.slice(0, 7) < td.slice(0, 7);   // patch 310 (15 Dec, owner "app arrival"): was >= 2; an invoice of yesterday also asks when the goods arrived (the server never forces it at 1 day)
 }
 function recvBackdateFrom(){   // the same allowed start as the server: settings, else last month until the 7th, then this month
   const v = String(S.settings.receiptBackdateFrom || '');
