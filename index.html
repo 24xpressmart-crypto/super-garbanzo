@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-15.407';
+const APP_BUILD = '2026-12-15.408';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -19530,6 +19530,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_price', 'alert', 'c-red', () => openPriceCheck()));
   if(adm) stock.push(T('d_pchg', 'truck', 'c-orange', () => openPriceChange()));   // patch 277: HQ only (cost is private)
   if(adm) stock.push(T('d_sprice', 'grid', 'c-blue', () => openStorePrices()));   // patch 295: HQ only (all stores)
+  if(adm) stock.push(T('d_peff', 'chart', 'c-green', () => openPriceEffect()));   // patch 309: HQ only (cost)
   if(adm) stock.push(T('d_ihist', 'chart', 'c-purple', () => openItemHistory()));   // patch 303: HQ only (cost)
   if(adm) stock.push(T('d_xrisk', 'clock', 'c-red', () => openExpiryRisk()));   // patch 304: HQ only (cost)
   if(adm) stock.push(T('d_dwatch', 'truck', 'c-amber', () => openDeliveryWatch()));   // patch 305: HQ only
@@ -21728,6 +21729,80 @@ function openDeliveryWatch(){
   body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('dw_hint'))}</p>`));
   body.appendChild(box);
   openSheet(t('d_dwatch'), body);
+  load();
+}
+/* patch 309 (15 Dec 2026): 调价效果 Price change effect (Stock tile d_peff, HQ only).
+   When a store's selling price for an item moved and stayed: units, RM and profit a day in the 28 days before vs after.
+   Worse ones first. Combo splits (F&B combo price shared out differently) are shown but not counted.
+   Read-only: server patch309_price_effect.sql. */
+const P309_I18N = {
+  zh:{d_peff:'调价效果', pce_hint:'门店改了售价以后，卖得多了还是少了？赚多了还是少了？改价前 28 天和改价后 28 天比。', pce_all:'全部门店', pce_n:'{n} 次改价 · {i} 样货 · {s} 间店', pce_up:'加价 {n}', pce_down:'减价 {n}', pce_better:'更好', pce_worse:'更差', pce_same:'差不多', pce_early:'太早', pce_combo:'套餐拆价', pce_sum:'加起来每天：', pce_below_tot:'{n} 个新价低于成本', pce_store:'店', pce_chg:'改价', pce_perday:'每天', pce_tap:'点一间店只看那间店。', pce_f_all:'全部', pce_none:'没有找到改价。', pce_from:'{d} 起', pce_units:'每天卖 {a} → {b} 个', pce_rm:'每天卖 RM {a} → RM {b}', pce_gp:'每天赚 {a} → {b}', pce_below:'新价低于成本 RM {c}', pce_combo_hint:'套餐的钱分到各行的方法改了，不是真的改价，不算。', pce_note:'价格 = POS 实际卖价（扣了折扣）。一周以上都是新价才算改价，一周的促销不算。只算开店的日子。利润用今天的平均成本（只有 RETAIL）；没有成本的用销售额比。别的事也会影响（缺货、季节、活动），先看清楚再决定。POS 记录从 {d} 开始。'},
+  en:{d_peff:'Price change effect', pce_hint:'After a store changed a selling price, did it sell more or less, and make more or less? 28 days before vs 28 days after.', pce_all:'All stores', pce_n:'{n} price changes · {i} items · {s} stores', pce_up:'Up {n}', pce_down:'Down {n}', pce_better:'Better', pce_worse:'Worse', pce_same:'About the same', pce_early:'Too soon', pce_combo:'Combo split', pce_sum:'All together a day:', pce_below_tot:'{n} new prices are below cost', pce_store:'Store', pce_chg:'Changes', pce_perday:'A day', pce_tap:'Tap a store to see only that store.', pce_f_all:'All', pce_none:'No price changes found.', pce_from:'from {d}', pce_units:'Sold a day {a} → {b}', pce_rm:'RM a day {a} → {b}', pce_gp:'Profit a day {a} → {b}', pce_below:'New price is below cost RM {c}', pce_combo_hint:'The combo money is shared across its lines in a new way. Not a real price change, not counted.', pce_note:'Price = what the POS really charged (after discounts). A change counts only when the new price held for more than a week, so one-week deals are left out. Only open days count. Profit uses today\'s average cost (RETAIL only); without a cost, sales RM is compared. Other things also move sales (stock-outs, season, events), so look before you decide. POS records start {d}.'},
+  ms:{d_peff:'Kesan tukar harga', pce_hint:'Selepas kedai tukar harga jual, adakah jualan naik atau turun, dan untung naik atau turun? 28 hari sebelum vs 28 hari selepas.', pce_all:'Semua kedai', pce_n:'{n} tukar harga · {i} item · {s} kedai', pce_up:'Naik {n}', pce_down:'Turun {n}', pce_better:'Lebih baik', pce_worse:'Lebih teruk', pce_same:'Lebih kurang sama', pce_early:'Terlalu awal', pce_combo:'Pecahan kombo', pce_sum:'Semua sekali sehari:', pce_below_tot:'{n} harga baru bawah kos', pce_store:'Kedai', pce_chg:'Tukar', pce_perday:'Sehari', pce_tap:'Tekan kedai untuk lihat kedai itu sahaja.', pce_f_all:'Semua', pce_none:'Tiada tukar harga dijumpai.', pce_from:'dari {d}', pce_units:'Terjual sehari {a} → {b}', pce_rm:'RM sehari {a} → {b}', pce_gp:'Untung sehari {a} → {b}', pce_below:'Harga baru bawah kos RM {c}', pce_combo_hint:'Wang kombo dibahagi ke baris-barisnya dengan cara baru. Bukan tukar harga sebenar, tidak dikira.', pce_note:'Harga = apa yang POS betul-betul caj (selepas diskaun). Tukar harga dikira hanya bila harga baru kekal lebih seminggu, jadi promosi seminggu tidak dikira. Hanya hari kedai buka dikira. Untung guna kos purata hari ini (RETAIL sahaja); tanpa kos, RM jualan dibanding. Perkara lain juga mengubah jualan (stok habis, musim, acara), jadi semak dulu sebelum buat keputusan. Rekod POS bermula {d}.'}
+};
+Object.keys(P309_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P309_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P309_I18N[l][k]; }); });
+function openPriceEffect(){
+  const body = el('<div></div>'), box = el(`<div><p class="hint">${esc(t('acc_loading'))}</p></div>`);
+  let br = null, flt = 'all', last = null;
+  const fill = (k, o) => String(t(k)).replace(/\{(\w+)\}/g, (m, x) => o[x] != null ? o[x] : m);
+  const red = s => `<span style="color:#C62828;">${s}</span>`, green = s => `<span style="color:#2E7D32;">${s}</span>`;
+  const n2 = v => p271Num(v, 2), rm = v => (Number(v) < 0 ? '−' : '') + 'RM ' + n2(Math.abs(Number(v) || 0));
+  const pill = v => v === 'worse' ? `<span class="pill warn" style="background:#FDECEA; color:#C62828;">${esc(t('pce_worse'))}</span>`
+    : v === 'better' ? `<span class="pill" style="background:#E8F5E9; color:#2E7D32;">${esc(t('pce_better'))}</span>`
+    : v === 'early' ? `<span class="pill">${esc(t('pce_early'))}</span>`
+    : v === 'combo' ? `<span class="pill">${esc(t('pce_combo'))}</span>` : `<span class="pill">${esc(t('pce_same'))}</span>`;
+  const sgn = v => Number(v) >= 0 ? '+' : '−';
+  const money = v => { const x = Number(v) || 0; const s = sgn(x) + 'RM ' + n2(Math.abs(x)); return x > 0 ? green(esc(s)) : x < 0 ? red(esc(s)) : esc(s); };
+  const row = x => {
+    const pct = Number(x.pct) || 0;
+    const l1 = `<b>${esc(x.o)}</b> · ${esc(fill('pce_from', {d: dayRepDate(x.day)}))} · RM ${esc(n2(x.p_old))} → <b>RM ${esc(n2(x.p_new))}</b> (${esc((pct > 0 ? '+' : '') + pct + '%')})`;
+    const lines = [esc(fill('pce_units', {a: n2(x.qbd), b: n2(x.qad)})), esc(fill('pce_rm', {a: n2(x.abd), b: n2(x.aad)}))];
+    if(x.has_cost && x.gbd != null) lines.push(esc(fill('pce_gp', {a: rm(x.gbd), b: rm(x.gad)})));
+    const warn = x.below ? `<div class="hint" style="margin:0;">${red(esc(fill('pce_below', {c: n2(x.cost)})))}</div>` : '';
+    const ch = x.verdict === 'combo' ? `<div class="hint" style="margin:0;">${esc(t('pce_combo_hint'))}</div>` : '';
+    return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b><div class="hint" style="margin:0;">${l1}</div>${lines.map(s => `<div class="hint" style="margin:0;">${s}</div>`).join('')}${warn}${ch}`, true)}${p271Td(pill(x.verdict))}</tr>`;
+  };
+  const draw = () => {
+    const r = last || {};
+    box.innerHTML = '';
+    const tt = r.tot || {}, st = Array.isArray(r.stores) ? r.stores : [], rows = Array.isArray(r.rows) ? r.rows : [];
+    if(br){ const b = el(`<button class="btn small" style="margin:0 0 8px;">← ${esc(t('pce_all'))}</button>`); b.onclick = () => { br = null; flt = 'all'; load(); }; box.appendChild(b); }
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div class="hint" style="margin:0 0 4px;">${br ? '<b>' + esc(br) + '</b> · ' : ''}${esc(fill('pce_n', {n: tt.n || 0, i: tt.items || 0, s: tt.stores || 0}))}</div>
+      <div>${esc(fill('pce_up', {n: tt.up || 0}))} · ${esc(fill('pce_down', {n: tt.down || 0}))}</div>
+      <div>${esc(t('pce_better'))}: <b>${esc(String(tt.better || 0))}</b> · ${esc(t('pce_worse'))}: <b>${Number(tt.worse) > 0 ? red(esc(String(tt.worse))) : '0'}</b> · ${esc(t('pce_same'))}: <b>${esc(String(tt.same || 0))}</b>${Number(tt.early) > 0 ? ' · ' + esc(t('pce_early')) + ': <b>' + esc(String(tt.early)) + '</b>' : ''}${Number(tt.combo) > 0 ? ' · ' + esc(t('pce_combo')) + ': <b>' + esc(String(tt.combo)) + '</b>' : ''}</div>
+      <div class="hint" style="margin:2px 0 0;">${esc(t('pce_sum'))} <b>${money(tt.gain_day)}</b></div>
+      ${Number(tt.below) > 0 ? `<div class="hint" style="margin:2px 0 0;">${red(esc(fill('pce_below_tot', {n: tt.below})))}</div>` : ''}</div>`));
+    if(!br && st.length > 1){
+      const trs = st.map((s, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td('<b>' + esc(s.o) + '</b>', true)}${p271Td(esc(String(s.n || 0)))}${p271Td(Number(s.worse) > 0 ? red(esc(String(s.worse))) : '0')}${p271Td(money(s.gain_day))}</tr>`).join('');
+      const tb = el(`<div>${p271Tbl(p271Th(esc(t('pce_store')), true) + p271Th(esc(t('pce_chg'))) + p271Th(esc(t('pce_worse'))) + p271Th(esc(t('pce_perday'))), trs)}<p class="hint" style="margin:4px 0 8px;">${esc(t('pce_tap'))}</p></div>`);
+      tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { br = st[Number(tr.getAttribute('data-i'))].o; flt = 'all'; load(); }; });
+      box.appendChild(tb);
+    }
+    if(rows.length){
+      const chips = el(`<div class="chiprow" style="margin:0 0 6px;"></div>`);
+      [['all', 'pce_f_all'], ['worse', 'pce_worse'], ['better', 'pce_better']].forEach(([k, lk]) => {
+        const b = el(`<button class="chip ${flt === k ? 'on' : ''}">${esc(t(lk))}</button>`);
+        b.onclick = () => { flt = k; draw(); }; chips.appendChild(b);
+      });
+      box.appendChild(chips);
+    }
+    const shown = rows.filter(x => flt === 'all' || x.verdict === flt);
+    if(!shown.length) box.appendChild(p271Empty(t('pce_none')));
+    else box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(''), shown.map(row).join(''))));
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(fill('pce_note', {d: dayRepDate(r.records_from)}))}</p>`));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    box.innerHTML = `<p class="hint">${esc(t('acc_loading'))}</p>`;
+    rpc('price_effect', {p_branch: br}).then(r => {
+      if(seq !== S.p271Seq) return;
+      last = r || {}; draw();
+    }).catch(err => { if(seq === S.p271Seq) box.innerHTML = `<p class="hint">${esc(dbErrMsg(err))}</p>`; });
+  };
+  body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('pce_hint'))}</p>`));
+  body.appendChild(box);
+  openSheet(t('d_peff'), body);
   load();
 }
 /* ============ PATCH 286 (9 Dec 2026): Goods-received list by month and supplier (Stock tile d_grn) ============
