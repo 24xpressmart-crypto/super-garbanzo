@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-15.406';
+const APP_BUILD = '2026-12-15.407';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -22655,7 +22655,7 @@ async function openXferAppDetail(x){
   lines.forEach(l => {
     const diff = l.recvQty != null && Number(l.recvQty) !== Number(l.sentQty);
     list.appendChild(el('<div class="list-row" style="cursor:default;"><div class="lr-main" style="min-width:0;"><div class="lr-title" style="white-space:normal;">' + esc(l.name || l.code || '?') + '</div><div class="lr-sub">' + esc((l.code || '') + (l.unit ? ' · ' + l.unit : '')) + '</div></div>' +
-      '<span class="num" style="font-weight:900;' + (diff ? ' color:var(--bad,#C1392B);' : '') + '">' + esc(String(xferAppQty(l.sentQty))) + (l.recvQty != null ? ' → ' + esc(String(xferAppQty(l.recvQty))) : '') + (kegPc(l.code) ? '<div class="lr-sub">🛢 ' + esc(String(Math.round(Number(l.recvQty != null ? l.recvQty : l.sentQty) / kegPc(l.code) * 100) / 100)) + ' ' + esc(t('keg_kegs')) + '</div>' : '') + '</span></div>'));
+      '<span class="num" style="font-weight:900;' + (diff ? ' color:var(--bad,#C1392B);' : '') + '">' + esc(String(xferAppQty(l.sentQty))) + (l.recvQty != null ? ' → ' + esc(String(xferAppQty(l.recvQty))) : '') + (kegText(l.code, l.recvQty != null ? l.recvQty : l.sentQty) ? '<div class="lr-sub">🛢 ' + esc(kegText(l.code, l.recvQty != null ? l.recvQty : l.sentQty)) + '</div>' : '') + '</span></div>'));
   });
   body.appendChild(list);
   if(x.packPhoto){ const u = await photoSrc(x.packPhoto).catch(() => null); if(u){ const im = el('<img class="photow" style="display:block; margin-top:8px;">'); im.src = u; body.appendChild(im); } }
@@ -22668,22 +22668,38 @@ function xferAppErr(err){
   return /^[a-z_ ]+[\w :.'-]*$/i.test(m) && m.length < 160 ? m : dbErrMsg(err);   // the accounting checks speak plain English (e.g. "item X is not an active AutoCount item")
 }
 // patch 308 (owner 15 Dec 2026 "draught keg ... able to receive in Keg, and u in system auto convert to qty"): draught beer moves in kegs,
-// AutoCount counts it in PC. Size per keg from the 11 Dec supplier invoices (Hong Bee 8031254914/915, Chong Tatt 8021138384): 10L = 28 PC, Tiger 20L = 54 PC.
-// settings.kegPc (JSON {"code":pc}) overrides without a new build. The lines still go to the server in PC, so nothing on the server changes.
-const KEG_PC_DEFAULT = {'114801': 28, '114802': 28, '116494': 28, '114803': 54};
-function kegPc(code){
+// AutoCount counts it in PC. Owner "keg 28 54 deploy" + "Tiger got two types ... 10 liter ... 20 liter" + "28": every 10L keg = 28 PC,
+// Tiger 20L keg = 54 PC (11 Dec invoices Hong Bee 8031254914/915, Chong Tatt 8021138384). Tiger has ONE item code for both sizes,
+// so it gets two boxes. settings.kegPc overrides without a new build: {"code": pc} or {"code": {"10L": 28, "20L": 54}}.
+// The lines still go to the server in PC, so nothing on the server changes.
+const KEG_PC_DEFAULT = {'114801': {'10L': 28}, '114802': {'10L': 28}, '116494': {'10L': 28}, '114803': {'10L': 28, '20L': 54}};
+function kegSizes(code){
   let m = (S.settings || {}).kegPc; if(typeof m === 'string'){ try{ m = JSON.parse(m); }catch(e){ m = null; } }
-  const v = Number(((m && typeof m === 'object') ? m : KEG_PC_DEFAULT)[String(code)]);
-  return v > 0 && v < 1000 ? v : 0;
+  const v = ((m && typeof m === 'object') ? m : KEG_PC_DEFAULT)[String(code)];
+  const raw = (v && typeof v === 'object') ? Object.entries(v) : [['', v]];
+  return raw.map(([l, n]) => ({l: String(l), pc: Number(n)})).filter(z => z.pc > 0 && z.pc < 1000).sort((x, y) => x.pc - y.pc);
 }
-// a "[ n ] kegs" box that writes kegs x size into the PC box next to it (and follows the PC box when that is typed)
+function kegPc(code){ const z = kegSizes(code); return z.length ? z[0].pc : 0; }
+// whole kegs per size that make exactly pc (fewest kegs), or null
+function kegSplit(sizes, pc){
+  pc = Number(pc); if(!(pc >= 0) || !sizes.length) return null;
+  if(sizes.length === 1){ return [Math.round(pc / sizes[0].pc * 100) / 100]; }
+  let best = null;
+  for(let i = 0; i <= 60; i++) for(let j = 0; j <= 60; j++){ if(i * sizes[0].pc + j * sizes[1].pc === pc && (!best || i + j < best[0] + best[1])) best = [i, j]; }
+  return best;
+}
+function kegText(code, pc){
+  const z = kegSizes(code); const sp = kegSplit(z, pc); if(!sp) return '';
+  return z.map((s, i) => (z.length > 1 && !sp[i]) ? '' : sp[i] + (s.l ? ' × ' + s.l : '') + ' ' + t('keg_kegs')).filter(Boolean).join(' + ');
+}
+// one "[ n ] 10L kegs" box per keg size; kegs x size go into the PC box next to it (and follow the PC box when that is typed)
 function kegBox(code, unit, pcInput, onPc){
-  const n = kegPc(code); if(!n) return null;
+  const z = kegSizes(code); if(!z.length) return null;
   const u = unit || 'PC';
-  const w = el(`<div class="hint" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px; white-space:normal;">🛢 <input type="number" inputmode="decimal" min="0" step="1" style="width:64px;"> <b>${esc(t('keg_kegs'))}</b> · ${esc(t('keg_rule').split('{n}').join(String(n)).split('{u}').join(u))}<span style="flex-basis:100%;">${esc(t('keg_part').split('{u}').join(u))}</span></div>`);
-  const ki = w.querySelector('input');
-  const fromPc = () => { const q = Number(pcInput.value); ki.value = pcInput.value === '' ? '' : String(Math.round(q / n * 100) / 100); };
-  ki.oninput = () => { if(ki.value === ''){ return; } const q = Math.round(Number(ki.value) * n); if(!(q >= 0)) return; pcInput.value = String(q); onPc(String(q)); };
+  const w = el(`<div class="hint" style="margin-top:4px; white-space:normal;">${z.map(s => `<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">🛢 <input type="number" inputmode="decimal" min="0" step="1" style="width:64px;"> <b>${esc((s.l ? s.l + ' ' : '') + t('keg_kegs'))}</b> · ${esc(t('keg_rule').split('{n}').join(String(s.pc)).split('{u}').join(u))}</div>`).join('')}<div>${esc(t('keg_part').split('{u}').join(u))}</div></div>`);
+  const ins = [...w.querySelectorAll('input')];
+  const fromPc = () => { const sp = pcInput.value === '' ? null : kegSplit(z, pcInput.value); ins.forEach((k, i) => { k.value = sp ? String(sp[i]) : ''; }); };
+  ins.forEach(k => { k.oninput = () => { const q = Math.round(ins.reduce((a, x, i) => a + (Number(x.value) || 0) * z[i].pc, 0)); if(!(q >= 0)) return; pcInput.value = String(q); onPc(String(q)); }; });
   pcInput.addEventListener('input', fromPc); fromPc();
   return w;
 }
