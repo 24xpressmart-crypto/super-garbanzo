@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-15.409';
+const APP_BUILD = '2026-12-19.410';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -3392,7 +3392,9 @@ async function dropMyPushSub(){
 }
 // whoever is logged in on a phone with alerts on gets its row (a shared phone, or a browser that renewed its endpoint)
 async function savePushRow(){
-  try{ const e=currentEmployee(); const reg=await swReg(); const sub=reg && await reg.pushManager.getSubscription(); if(!e || !sub || Notification.permission!=='granted') return;
+  try{ const e=currentEmployee(); const reg=await swReg(); let sub=reg && await reg.pushManager.getSubscription(); if(!e || !sub || Notification.permission!=='granted') return;
+    sub=await renewPushIfKeyChanged(reg, sub);   // patch 312
+    if(!sub){ S.pushOn=false; reportPushState(); renderApp(); return; }
     const j=sub.toJSON(); await S.db.doc('pushSubs/'+e.id+'__'+(await subIdFor(j.endpoint))).set({employeeId:e.id, employeeName:e.name, branch:e.homeBranch||'', role:e.role||'staff', endpoint:j.endpoint, keys:j.keys, ua:navigator.userAgent.slice(0,120), createdAt:new Date().toISOString()});
   }catch(err){}
 }
@@ -22270,6 +22272,28 @@ function pushStateBlock(){
 }
 function b64ToU8(b64){ const pad='='.repeat((4-b64.length%4)%4); const raw=atob((b64+pad).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from([...raw].map(c=>c.charCodeAt(0))); }
 async function subIdFor(endpoint){ const buf=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint)); return Array.from(new Uint8Array(buf)).slice(0,8).map(b=>b.toString(16).padStart(2,'0')).join(''); }
+// patch 312: a subscription is tied to the server key it was made with. If the server key is another one now, the push service
+// refuses every message (403 / VapidPkHashMismatch). Make a new subscription with today's key; the caller saves its row.
+// Returns the subscription to use (the same one, a new one, or null when the new one could not be made - the daily prompt then asks again).
+async function renewPushIfKeyChanged(reg, sub, publicKey){
+  try{
+    if(!reg || !sub || Notification.permission!=='granted') return sub;
+    if(!publicKey){ const r=await fetch(PUSH_FN, {method:'GET', headers:{apikey:SUPABASE_KEY}}); if(!r.ok) return sub; publicKey=(await r.json()).publicKey; }
+    if(!publicKey) return sub;
+    const want=b64ToU8(publicKey); if(want.length!==65) return sub;                      // not a real key: change nothing
+    const raw=sub.options && sub.options.applicationServerKey; if(!raw) return sub;     // browser does not tell: change nothing
+    const have=new Uint8Array(raw);
+    if(have.length===want.length && have.every((x,i)=>x===want[i])) return sub;         // same key: fine
+    const oldId=S.employeeId ? S.employeeId+'__'+(await subIdFor(sub.endpoint)) : '';
+    await sub.unsubscribe();
+    if(oldId && S.db){ try{ await S.db.doc('pushSubs/'+oldId).delete(); }catch(err){} }
+    let fresh=null;
+    try{ fresh=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:want}); }
+    catch(err){ logClientError('other', 'push_key_renew_failed: ' + String((err && (err.name || '')) + ' ' + ((err && err.message) || err)).slice(0, 160), ''); }
+    if(fresh) logClientError('other', 'push_key_renewed', '');
+    return fresh;
+  }catch(err){ return sub; }
+}
 async function enablePush(){
   const e=currentEmployee(); if(!e) return;
   if(!pushSupported()){ logClientError('other', 'push_unsupported', ''); toast(t('push_unsupported')); return; }
@@ -22279,6 +22303,7 @@ async function enablePush(){
     const reg=await swReg(); if(!reg) throw new Error('no service worker');
     const r=await fetch(PUSH_FN, {method:'GET', headers:{apikey:SUPABASE_KEY}}); const {publicKey}=await r.json(); if(!publicKey) throw new Error('no key');
     let sub=await reg.pushManager.getSubscription();
+    if(sub) sub=await renewPushIfKeyChanged(reg, sub, publicKey);   // patch 312
     if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToU8(publicKey)});
     const j=sub.toJSON(); const id=e.id+'__'+(await subIdFor(j.endpoint));
     await S.db.doc('pushSubs/'+id).set({employeeId:e.id, employeeName:e.name, branch:e.homeBranch||'', role:e.role||'staff', endpoint:j.endpoint, keys:j.keys, ua:navigator.userAgent.slice(0,120), createdAt:new Date().toISOString()});
