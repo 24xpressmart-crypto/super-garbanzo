@@ -562,7 +562,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-20.412';
+const APP_BUILD = '2026-12-22.413';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -22880,7 +22880,7 @@ function xferAppErr(err){
 // Tiger 20L keg = 54 PC (11 Dec invoices Hong Bee 8031254914/915, Chong Tatt 8021138384). Tiger has ONE item code for both sizes,
 // so it gets two boxes. settings.kegPc overrides without a new build: {"code": pc} or {"code": {"10L": 28, "20L": 54}}.
 // The lines still go to the server in PC, so nothing on the server changes.
-const KEG_PC_DEFAULT = {'114801': {'10L': 28}, '114802': {'10L': 28}, '116494': {'10L': 28}, '114803': {'10L': 28, '20L': 54}};
+const KEG_PC_DEFAULT = {'114801': {'10L': 28, '25L': 73}, '114802': {'10L': 28}, '116494': {'10L': 28}, '114803': {'10L': 28, '20L': 54}};
 function kegSizes(code){
   let m = (S.settings || {}).kegPc; if(typeof m === 'string'){ try{ m = JSON.parse(m); }catch(e){ m = null; } }
   const v = ((m && typeof m === 'object') ? m : KEG_PC_DEFAULT)[String(code)];
