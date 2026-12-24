@@ -584,7 +584,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-24.417';
+const APP_BUILD = '2026-12-24.418';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -1726,7 +1726,7 @@ function openForgotIn(sc, me, cont, q){
 // followed by "Clock out" at the next arrival. Warn when it is over 16 h old, or over 10 h old while the person arrives for a later
 // rostered shift (starting 2 h from now or 1 h ago). Rosters run short of real hours (SHAHIR 07-16 works 07-21), so the roster end is not used.
 // Returns {inAt, hours, start, end, day, branch} when the open clock-in is over the limit at `now`, else null.
-function longOpen(open, empId, now, scheds){
+function longOpen(open, empId, now, scheds, atts){
   if(!open || open.type !== 'in') return null;
   scheds = scheds || (typeof S !== 'undefined' && S.schedules) || [];
   const at = new Date(open.createdAt).getTime(), age = now - at; if(!(age > 0)) return null;
@@ -1737,9 +1737,30 @@ function longOpen(open, empId, now, scheds){
   const next = mine.find(x => x.s - at >= 8 * 3600000 && now >= x.s - 2 * 3600000 && now <= x.s + 3600000) || null;                     // a later shift starting about now
   const cap = Math.max(16 * 3600000, own ? own.len + 3600000 : 0);   // a rostered 16 h shift (08:00-00:00, 17:00-09:00) may run a little over
   if(!(age > cap || (next && age > 10 * 3600000))) return null;
-  const outMs = Math.max(at + 60000, Math.min(now - 60000, own ? own.s + own.len : at + 9 * 3600000)), od = new Date(outMs);   // review 8 Nov: no roster = 9 h after the clock-in, not 09:00
+  const outMs = Math.max(at + 60000, Math.min(now - 60000, own ? own.s + own.len : at + usualFinishMs(empId, at, atts))), od = new Date(outMs);   // review 8 Nov: no roster = after the clock-in, not a fixed 09:00
   return {inAt: open.createdAt, hours: Math.round(age / 360000) / 10, start: own ? own.start : null, end: own ? own.end : null, next: next ? next.start : null, day: localDay(open.createdAt), branch: open.branch || '',
     outDate: todayStr(od), outTime: pad2(od.getHours()) + ':' + pad2(od.getMinutes())};
+}
+// 24 Dec: with no roster the suggested clock-out was 9 h after the clock-in. On 1,348 real shifts since 1 Nov that missed by over 30 min
+// in 79% (average 2.65 h), and 25 of 36 forgot-to-clock-out answers were that suggestion unchanged. The person's usual hours worked
+// missed in 43%, their usual finish time in 35% (0.84 h): the middle finish time of their last 10 real shifts that started within 2 h
+// of this time of day, else of their last 14; only a finish 2-16 h after this clock-in counts; under 3, 9 h. Approved (manual) punches,
+// the automatic 'bridge' out, taps under 2 h and shifts over 16 h do not count. Returns how long after `at` that finish is (ms).
+function usualFinishMs(empId, at, atts){
+  atts = atts || (typeof S !== 'undefined' && S.attendance) || [];
+  const mine = atts.filter(a => a && a.employeeId === empId && (a.type === 'in' || a.type === 'out') && a.createdAt)
+    .map(a => ({a, ms: new Date(a.createdAt).getTime()})).sort((p, q) => p.ms - q.ms);
+  const min = ms => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };   // minutes after midnight
+  const shifts = [];
+  mine.forEach((x, i) => { const y = mine[i + 1];
+    if(x.a.type !== 'in' || !y || y.a.type !== 'out' || x.ms >= at || x.a.manual || y.a.manual || y.a.note === 'bridge') return;
+    const len = y.ms - x.ms; if(len >= 2 * 3600000 && len <= 16 * 3600000) shifts.push({start: min(x.ms), end: min(y.ms)}); });
+  const st = min(at), after = x => (x.end - st + 1440) % 1440, fits = v => v >= 120 && v <= 960;
+  let v = shifts.filter(x => { const g = Math.abs(x.start - st); return Math.min(g, 1440 - g) <= 120; }).slice(-10).map(after).filter(fits);
+  if(v.length < 3) v = shifts.map(after).filter(fits).slice(-14);
+  if(v.length < 3) return 9 * 3600000;
+  v.sort((a, b) => a - b); const m = v.length >> 1;
+  return (v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) * 60000;
 }
 function openLongOpen(lo, me, cont){
   const when = fmtDateTime(lo.inAt), txt = (lo.start ? t('lo_body') : t('lo_body_nr')).split('{w}').join(when).split('{h}').join(String(lo.hours)).split('{s}').join(lo.start || '').split('{e}').join(lo.end || '');
@@ -1769,7 +1790,7 @@ function waitingIn(empId, now, atts, reqs){
 // 9 Nov: the person's last punch is a clock-in from 20 h to 7 days ago. That shift has no clock-out, the button already shows
 // "Clock in" (openPunch stops at 20 h), and nothing asked about it: since 1 Oct, 78 shifts (67 in October, 30 people) were left like
 // this and none was fixed later (CHUAH CHUN WEI: 11 clock-ins, 3 clock-outs since 20 Oct). Ask for the finish time at that next
-// clock-in, while it is remembered. Default = the rostered end, else 9 h after the clock-in (longOpen). No question when a clock-out
+// clock-in, while it is remembered. Default = the rostered end, else the person's usual finish time (longOpen). No question when a clock-out
 // request for it already waits. Returns {inAt, day, branch, outDate, outTime, start, end} or null.
 function forgotOut(empId, now, atts, reqs, scheds){
   atts = atts || (typeof S !== 'undefined' && S.attendance) || [];
@@ -1777,7 +1798,7 @@ function forgotOut(empId, now, atts, reqs, scheds){
   const prev = mine[mine.length - 1]; if(!prev || prev.type !== 'in') return null;
   const age = now - new Date(prev.createdAt).getTime(); if(!(age >= 20 * 3600000 && age <= 7 * 86400000)) return null;
   if(outRequested(prev, empId, reqs)) return null;
-  const lo = longOpen(prev, empId, now, scheds); if(!lo) return null;
+  const lo = longOpen(prev, empId, now, scheds, atts); if(!lo) return null;
   return {inAt: prev.createdAt, day: lo.day, branch: lo.branch, outDate: lo.outDate, outTime: lo.outTime, start: lo.start, end: lo.end};
 }
 // the finish time typed for a forgotten clock-out: on the clock-in's day, or the next day when it is not after the clock-in
