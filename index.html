@@ -584,7 +584,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-24.416';
+const APP_BUILD = '2026-12-24.417';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -20368,7 +20368,7 @@ const DATA_SPLIT = {
   s_pat:['sales', ['d_basket','d_busy','d_dpat','d_pmix','d_staffh']],
   s_item:['sales', ['d_abc','d_cat','d_newi','d_prep']],
   k_out:['stock', ['d_lookup','d_watch','d_hilo','d_stop','d_rgap','d_review','d_xfer']],
-  k_slow:['stock', ['d_zero','d_xrisk','d_cover','d_stockval']],
+  k_slow:['stock', ['d_btm','d_zero','d_xrisk','d_cover','d_stockval']],
   k_book:['stock', ['d_neg','d_cgap','d_ccres','d_ihist']],
   price:['stock', ['d_price','d_pchg','d_sprice','d_peff','d_cost']],
   supp:['stock', ['d_fill','d_supp','d_dwatch','d_grn','d_returns']]
@@ -20429,6 +20429,7 @@ function appsDataGroups(){
   if(adm) stock.push(T('d_xrisk', 'clock', 'c-red', () => openExpiryRisk()));   // patch 304: HQ only (cost)
   if(adm) stock.push(T('d_dwatch', 'truck', 'c-amber', () => openDeliveryWatch()));   // patch 305: HQ only
   if(adm) stock.push(T('d_cgap', 'alert', 'c-red', () => openCountGaps()));   // patch 315: HQ only (cost, book qty)
+  if(adm) stock.push(T('d_btm', 'bag', 'c-orange', () => openBoughtTooMuch()));   // patch 316: HQ only (cost, book qty)
   if(adm) stock.push(T('d_stockval', 'bag', 'c-purple', () => openStockValue()));   // patch 275: HQ only (cost is private)
   if(adm) stock.push(T('d_returns', 'swap', 'c-red', () => openReturns()));   // patch 280: HQ only (cost is private)
   if(adm) stock.push(T('d_cost', 'truck', 'c-teal', () => openCostCompare()));   // patch 281: HQ only (cost is private)
@@ -22646,6 +22647,80 @@ function openDeliveryWatch(){
   body.appendChild(el(`<p class="hint" style="margin:0 0 6px;">${esc(t('dw_hint'))}</p>`));
   body.appendChild(box);
   openSheet(t('d_dwatch'), body);
+  load();
+}
+/* patch 316 (24 Dec 2026): 买太多 Bought too much (Stock tile d_btm, HQ only).
+   Goods that came in the last 28 days and are more than the store sells in 30 / 60 / 90 days. RM at purchase cost.
+   Read-only: server patch316_bought_too_much.sql. */
+const P316_I18N = {
+  zh:{d_btm:'买太多', btm_hint:'最近 28 天进的货，比这间店 {d} 天卖得完的还多。可以少订、调去别的店，或问供应商能不能退。', btm_days:'{n} 天', btm_sum:'{n} 样 · RM {rm}', btm_over:'买太多', btm_of:'这 28 天进货 RM {rm}（{n} 样，不含新鲜货）', btm_had:'其中没进这批也够卖', btm_code:'{n} 样进货的货号没有一间店在卖：先查货号', btm_nocost_tot:'{n} 样没有进价，不在 RM 里', btm_small:'还有 {n} 样不到 RM 10，不列（共 RM {rm}）', btm_notin:'{s} 用另一本账，不在这里', btm_store:'店', btm_sup:'供应商', btm_bystore:'看门店', btm_bysup:'看供应商', btm_tap:'点一行只看它。', btm_all:'全部', btm_f_had:'本来就够', btm_f_code:'查货号', btm_l1:'{d} 进货 {i} · 账面 {b} · 28 天卖 {s}', btm_l1n:'{d} 最后一次，28 天进货 {n} 次共 {i} · 账面 {b} · 28 天卖 {s}', btm_lasts:'账面够卖 {n} 天', btm_zero:'28 天没卖过', btm_had1:'没进这批也够卖', btm_code1:'没有一间店在卖这个货号：可能进错货号，或是押桶、空瓶', btm_pcs:'多 {n}', btm_rm:'进价 RM {n}', btm_nocost:'没有进价', btm_none:'没有。', btm_more:'还有 {n} 行，点门店或供应商看。', btm_note:'过节或促销前故意多进的货也会出现。账面不对也会：先看架上实数。卖得快慢用 28 天和最近 7 天里较快的那个。'},
+  en:{d_btm:'Bought too much', btm_hint:'Goods that came in the last 28 days, more than this store sells in {d} days. Order less, move to another store, or ask the supplier to take back.', btm_days:'{n} days', btm_sum:'{n} items · RM {rm}', btm_over:'Too much', btm_of:'Goods in, last 28 days: RM {rm} ({n} items, fresh food not included)', btm_had:'Already enough without this delivery', btm_code:'{n} items came in under a code no store sells: check the code first', btm_nocost_tot:'{n} items have no cost and are not in the RM', btm_small:'{n} more items under RM 10 are not listed (RM {rm} together)', btm_notin:'{s} use the other book and are not here', btm_store:'Store', btm_sup:'Supplier', btm_bystore:'By store', btm_bysup:'By supplier', btm_tap:'Tap a row to see only that one.', btm_all:'All', btm_f_had:'Had enough', btm_f_code:'Check code', btm_l1:'{d} came in {i} · book {b} · sold {s} in 28 days', btm_l1n:'last {d}, {n} deliveries in 28 days, {i} in all · book {b} · sold {s} in 28 days', btm_lasts:'Book lasts {n} days', btm_zero:'Not sold in 28 days', btm_had1:'Enough even without this delivery', btm_code1:'No store sells this code: maybe the wrong code, or a keg / empty bottle deposit', btm_pcs:'{n} too many', btm_rm:'Cost RM {n}', btm_nocost:'No cost', btm_none:'Nothing here.', btm_more:'{n} more rows: tap a store or supplier.', btm_note:'Goods bought early on purpose for a festival or promotion also show here. So does a wrong book: look at the shelf first. Speed = the faster of 28 days and the last 7 days.'},
+  ms:{d_btm:'Beli terlalu banyak', btm_hint:'Barang masuk 28 hari lepas, lebih daripada yang kedai ini jual dalam {d} hari. Kurangkan pesanan, pindah ke kedai lain, atau minta pembekal ambil balik.', btm_days:'{n} hari', btm_sum:'{n} item · RM {rm}', btm_over:'Terlalu banyak', btm_of:'Barang masuk 28 hari: RM {rm} ({n} item, tanpa makanan segar)', btm_had:'Sudah cukup tanpa hantaran ini', btm_code:'{n} item masuk dengan kod yang tiada kedai jual: semak kod dahulu', btm_nocost_tot:'{n} item tiada kos dan tidak termasuk dalam RM', btm_small:'{n} item lagi bawah RM 10 tidak disenarai (jumlah RM {rm})', btm_notin:'{s} guna buku lain dan tiada di sini', btm_store:'Kedai', btm_sup:'Pembekal', btm_bystore:'Ikut kedai', btm_bysup:'Ikut pembekal', btm_tap:'Tekan satu baris untuk lihat itu sahaja.', btm_all:'Semua', btm_f_had:'Sudah cukup', btm_f_code:'Semak kod', btm_l1:'{d} masuk {i} · buku {b} · jual {s} dalam 28 hari', btm_l1n:'terakhir {d}, {n} hantaran dalam 28 hari, jumlah {i} · buku {b} · jual {s} dalam 28 hari', btm_lasts:'Buku cukup {n} hari', btm_zero:'Tiada jualan 28 hari', btm_had1:'Cukup walaupun tanpa hantaran ini', btm_code1:'Tiada kedai jual kod ini: mungkin kod salah, atau deposit tong / botol kosong', btm_pcs:'Lebih {n}', btm_rm:'Kos RM {n}', btm_nocost:'Tiada kos', btm_none:'Tiada.', btm_more:'{n} baris lagi: tekan kedai atau pembekal.', btm_note:'Barang yang sengaja dibeli awal untuk perayaan atau promosi juga keluar di sini. Buku yang salah pun sama: tengok rak dahulu. Kelajuan = yang lebih laju antara 28 hari dan 7 hari terakhir.'}
+};
+Object.keys(P316_I18N).forEach(l=>{ if(I18N[l]) Object.keys(P316_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = P316_I18N[l][k]; }); });
+function openBoughtTooMuch(){
+  const body = el('<div></div>'), hint = el('<p class="hint" style="margin:0 0 6px;"></p>'), box = el('<div></div>');
+  let days = 60, br = null, sup = null, by = 'o', flt = 'all', last = null;
+  const fill = (k, o) => String(t(k)).replace(/\{(\w+)\}/g, (m, x) => o[x] != null ? o[x] : m);
+  const red = s => `<span style="color:#C62828;">${s}</span>`, amber = s => `<span style="color:#B26A00;">${s}</span>`;
+  const n0 = v => String(Math.round((Number(v) || 0) * 100) / 100), n2 = v => p271Num(v, 2);
+  const row = x => {
+    const code = x.kind === 'code', o = {d: dayRepDate(x.last), n: x.n, i: n0(x['in']), b: n0(x.book), s: n0(x.sold)};
+    const why = code ? t('btm_code1') : x.had ? t('btm_had1') : '';
+    return `<tr style="border-top:1px solid var(--border,#DAD9D2);">${p271Td(`<b>${esc(x.name || x.code)}</b><div class="hint" style="margin:0;"><b>${esc(x.o)}</b> · ${esc(x.code)} · ${esc(x.sup || '')}</div><div class="hint" style="margin:0;">${
+      esc(fill(Number(x.n) > 1 ? 'btm_l1n' : 'btm_l1', o))}</div>${code ? '' : `<div class="hint" style="margin:0;">${esc(x.lasts == null ? t('btm_zero') : fill('btm_lasts', {n: n0(x.lasts)}))}</div>`}${
+      why ? `<div class="hint" style="margin:0;">${amber(esc(why))}</div>` : ''}`, true)}${
+      p271Td(code ? '' : `<b>${red(esc(fill('btm_pcs', {n: n0(x.over)})))}</b><div class="hint" style="margin:0;">${x.rm == null ? esc(t('btm_nocost')) : esc(fill('btm_rm', {n: n2(x.rm)}))}</div>`)}</tr>`;
+  };
+  const btns = (list, cur, go) => {
+    const w = el('<div style="display:flex; gap:6px; flex-wrap:wrap; margin:0 0 8px;"></div>');
+    list.forEach(([k, lab]) => { const b = el(`<button class="btn small${cur === k ? ' primary' : ''}" data-f="${esc(String(k))}">${esc(lab)}</button>`); b.onclick = () => go(k); w.appendChild(b); });
+    return w;
+  };
+  const draw = () => {
+    const r = last, tt = r.tot || {}, one = br || sup;
+    const all = (Array.isArray(r.rows) ? r.rows : []).filter(x => (!br || x.o === br) && (!sup || x.sup === sup));
+    const over = all.filter(x => x.kind === 'over'), codeN = all.length - over.length, had = over.filter(x => x.had);
+    const sum = a => a.reduce((s, x) => s + (Number(x.rm) || 0), 0), noc = over.filter(x => x.rm == null).length;
+    hint.textContent = fill('btm_hint', {d: days});
+    box.innerHTML = '';
+    box.appendChild(btns([30, 60, 90].map(n => [n, fill('btm_days', {n})]), days, k => { if(k !== days){ days = k; load(); } }));
+    if(one){ const b = el(`<button class="btn small" data-back="1" style="margin:0 0 8px;">← ${esc(t('btm_all'))}</button>`); b.onclick = () => { br = sup = null; flt = 'all'; draw(); }; box.appendChild(b); }
+    box.appendChild(el(`<div style="margin:0 0 8px; padding:8px; border:1px solid var(--border,#DAD9D2); border-radius:10px;">
+      <div class="hint" style="margin:0 0 4px;">${esc(dayRepDate(r.td))}${one ? ' · <b>' + esc(one) + '</b>' : ' · ' + esc(fill('btm_of', {rm: n2(tt.in_rm), n: tt.items || 0}))}</div>
+      <div>${esc(t('btm_over'))}: <b>${red(esc(fill('btm_sum', {n: over.length, rm: n2(sum(over))})))}</b></div>
+      <div>${esc(t('btm_had'))}: <b>${esc(fill('btm_sum', {n: had.length, rm: n2(sum(had))}))}</b></div>
+      ${noc ? `<div class="hint" style="margin:2px 0 0;">${esc(fill('btm_nocost_tot', {n: noc}))}</div>` : ''}${
+      codeN ? `<div class="hint" style="margin:2px 0 0;">${amber(esc(fill('btm_code', {n: codeN})))}</div>` : ''}${
+      !one && Number(tt.small_n) > 0 ? `<div class="hint" style="margin:2px 0 0;">${esc(fill('btm_small', {n: tt.small_n, rm: n2(tt.small_rm)}))}</div>` : ''}${
+      !one && (r.not_in || []).length ? `<div class="hint" style="margin:2px 0 0;">${esc(fill('btm_notin', {s: r.not_in.join(', ')}))}</div>` : ''}</div>`));
+    if(!one){
+      box.appendChild(btns([['o', t('btm_bystore')], ['s', t('btm_bysup')]], by, k => { by = k; draw(); }));
+      const ls = ((by === 'o' ? r.stores : r.sups) || []).filter(z => Number(z.n) > 0);
+      const trs = ls.map((z, i) => `<tr data-i="${i}" style="border-top:1px solid var(--border,#DAD9D2); cursor:pointer;">${p271Td('<b>' + esc(z[by]) + '</b>', true)}${p271Td(esc(String(z.n)))}${p271Td(red(esc(n2(z.rm))))}</tr>`).join('');
+      const tb = el(`<div>${p271Tbl(p271Th(esc(t(by === 'o' ? 'btm_store' : 'btm_sup')), true) + p271Th('#') + p271Th('RM'), trs)}<p class="hint" style="margin:4px 0 8px;">${esc(t('btm_tap'))}</p></div>`);
+      tb.querySelectorAll('tr[data-i]').forEach(tr => { tr.onclick = () => { const v = ls[Number(tr.getAttribute('data-i'))][by]; if(by === 'o') br = v; else sup = v; flt = 'all'; draw(); }; });
+      box.appendChild(tb);
+    }
+    box.appendChild(btns([['all', t('btm_over')], ['had', t('btm_f_had')], ['code', t('btm_f_code')]], flt, k => { flt = k; draw(); }));
+    const rows = flt === 'code' ? all.filter(x => x.kind === 'code') : flt === 'had' ? had : over, cap = one ? 500 : 60;
+    if(!rows.length) box.appendChild(p271Empty(t('btm_none')));
+    else {
+      box.appendChild(el(p271Tbl(p271Th('', true) + p271Th(''), rows.slice(0, cap).map(row).join(''))));
+      if(rows.length > cap) box.appendChild(el(`<p class="hint" style="margin:6px 0 0;">${esc(fill('btm_more', {n: rows.length - cap}))}</p>`));
+    }
+    box.appendChild(el(`<p class="hint" style="margin:8px 0 0;">${esc(t('btm_note'))}</p>`));
+  };
+  const load = () => {
+    const seq = (S.p271Seq = (S.p271Seq || 0) + 1);
+    hint.textContent = fill('btm_hint', {d: days});
+    p271Wait(box);
+    rpc('bought_too_much', {p_days: days}).then(r => { if(seq !== S.p271Seq) return; last = r || {}; draw(); })
+      .catch(err => { if(seq === S.p271Seq) p271Err(box, err, load); });
+  };
+  body.appendChild(hint);
+  body.appendChild(box);
+  openSheet(t('d_btm'), body);
   load();
 }
 /* patch 315 (24 Dec 2026): 盘点一直不对 Count gaps that stay (Stock tile d_cgap, HQ only).
