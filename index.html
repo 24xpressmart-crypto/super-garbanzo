@@ -595,7 +595,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-25.419';
+const APP_BUILD = '2026-12-25.420';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -7659,9 +7659,16 @@ function openPunchRequestForm(pre){   // patch 101c: pre = {type, date} from a s
         toast(o.nextIn ? t('pr_out_orphan').split('{tm}').join(fmtDateTime(o.nextIn)) : t('pr_out_orphan_nr')); return; } }
     if(!v.reason||!v.reason.trim()){ needFill(['reason'], v); return; }
     { const have=prHave(me.id, v.type, at); if(have && !confirm(t('pr_have_q').split('{tm}').join(fmtDateTime(have)).split('{x}').join(t(v.type==='in'?'clock_in_short':'clock_out_short')))) return; }
+    if(!notIn('attendance') && punchEffectCovered(at, S.attendance)){   // 25 Dec: a time that takes hours away, or makes a very long shift, is asked once
+      const waiting = (S.punchRequests || []).concat(PR_SENT).filter(q => q.employeeId === me.id && q.status === 'pending' && q.at).map(q => ({employeeId: me.id, type: q.type, createdAt: q.at, manual: true}));
+      const x = punchEffect({employeeId: me.id, type: v.type, at}, (S.attendance || []).concat(waiting));
+      const less = x && !x.fix && x.delta <= -2;
+      if(less && !confirm(t('pe_confirm').replace('{h}', (-x.delta).toFixed(1)))) return;
+      if(x && !less && (x.long || x.busy) && !confirm(t('pe_confirm_long').replace('{h}', (x.long || x.busy).toFixed(1)))) return; }
     btn.disabled=true; btn.textContent=t('toast_submitting');
     try{
       const extra = Object.assign(pmFrom && v.time === pmTo ? {amPmFrom: pmFrom} : {}, pre.noGps ? {noGps: pre.noGps} : {});   // 21 Nov: sent from the no-location block
+      if(pre.time && !pre.now && !pre.noGps && v.time === pre.time && v.date === (pre.date || todayStr())) extra.suggested = true;   // 25 Dec: the App's time, sent unchanged
       await S.db.collection('punchRequests').add(Object.assign({employeeId:me.id, employeeName:me.name, type:v.type, at, date:v.date, time:v.time, branch:v.branch||'', homeBranch:me.homeBranch||'', reason:v.reason.trim(), status:'pending', createdAt:new Date().toISOString()}, extra));
       PR_SENT.push({employeeId:me.id, type:v.type, date:v.date, at, status:'pending'});
       toast(t('toast_request_submitted')); closeSheet(body);
@@ -7721,9 +7728,86 @@ function punchWarn(r){   // 8 Nov: a pending clock-out that adds no hours, a lik
   if(o){ const pm = pmSlip(r.employeeId, r.date, r.time, S.attendance, S.punchRequests); return ' · ' + (pm ? t('pr_warn_pm').split('{tm}').join(pm) : t('pr_warn_orphan')); }
   return r.amPmFrom ? ' · ' + t('pr_warn_pm_done').split('{f}').join(r.amPmFrom) : '';
 }
+// 25 Dec (clock): what a waiting missed-punch request does to that person's hours, shown to the approver before Approve. Of 18
+// waiting that day, approving two would have taken 14 h and 10 h away and one added a 9 h shift from a wrong tap; nothing said so.
+// Counted with the app's own pairing (payShifts) over that person's punches within 48 h, with and without the request.
+const PE_SPAN = 48 * 3600000, PE_CACHE = new Map();
+// S.attendance is the newest 1000 rows: false when it does not reach 48 h before the request (the punches are then read from the server)
+function punchEffectCovered(atIso, atts){
+  if(!atts || atts.length < 1000) return true;
+  const oldest = atts.reduce((m, a) => Math.min(m, new Date(a.createdAt).getTime() || m), Infinity);
+  return new Date(atIso).getTime() - PE_SPAN >= oldest;
+}
+// null = cannot tell. delta = hours added (negative: taken away); shift = the shift it makes; pair = the shift with the person's
+// other waiting request; long = hours of a shift over 14; wrongTap = the clock-in it closes was tapped right after a clock-out;
+// fix = hours of an over-16 h pairing the records show now that this request breaks up (a missed punch each side): not work lost
+function punchEffect(r, atts, reqs){
+  const at = new Date(r && r.at).getTime(); if(isNaN(at)) return null;
+  const T = a => new Date(a.createdAt).getTime(), byTime = (a, b) => T(a) - T(b);
+  const near = (atts || []).filter(a => a && a.employeeId === r.employeeId && (a.type === 'in' || a.type === 'out') && Math.abs(T(a) - at) <= PE_SPAN);
+  const asPunch = x => ({type: x.type, createdAt: x.at, manual: true});   // what approve_punch_request writes
+  const pair = extra => payShifts(near.concat(extra).sort(byTime));
+  const hours = xs => xs.reduce((h, x) => h + (x.in && x.out ? (x.out - x.in) / 3600000 : 0), 0);
+  const me = asPunch(r), after = pair([me]), before = pair([]), mine = after.find(x => x.recs.includes(me));
+  const e = {delta: hours(after) - hours(before), shift: mine && mine.in && mine.out ? mine : null, pair: null, long: 0, busy: 0, wrongTap: null, fix: 0};
+  const joined = before.find(x => x.in && x.out && x.out - x.in > 16 * 3600000 && +x.in < at && +x.out > at);
+  if(joined && e.delta < 0) e.fix = (joined.out - joined.in) / 3600000;
+  if(e.shift){
+    const len = (e.shift.out - e.shift.in) / 3600000; if(len > 14) e.long = len;
+    const inMs = e.shift.in.getTime();   // MAGESWARY 12 Dec: a clock-out and an "in" at 16:01, then a clock-out asked for that "in"
+    if(r.type === 'out' && near.some(a => a.type === 'out' && a.note !== 'bridge' && T(a) <= inMs && inMs - T(a) <= 5 * 60000)) e.wrongTap = e.shift.in;
+  }
+  const o = (reqs || []).find(x => x && x.id !== r.id && x.employeeId === r.employeeId && x.status === 'pending' && x.type !== r.type && x.at && Math.abs(new Date(x.at).getTime() - at) <= 16 * 3600000);
+  let both = null;
+  if(o){ const other = asPunch(o); both = pair([me, other]); e.pair = both.find(x => x.in && x.out && x.recs.includes(me) && x.recs.includes(other)) || null; }
+  const peak = Math.max(e.shift ? peBusy(after, e.shift) : 0, e.pair ? peBusy(both, e.pair) : 0); if(peak > 16) e.busy = peak;
+  return e;
+}
+// the most hours worked inside any 24 h that holds shift s (ISRAR 11 Dec: two waiting requests made 23 h of one day)
+function peBusy(shifts, s){
+  const done = shifts.filter(x => x.in && x.out), day = 86400000;
+  return done.map(x => +x.in).concat(done.map(x => +x.out - day)).filter(f => +s.in < f + day && +s.out > f)
+    .reduce((m, f) => Math.max(m, done.reduce((h, x) => h + Math.max(0, Math.min(+x.out, f + day) - Math.max(+x.in, f)), 0) / 3600000), 0);
+}
+function punchEffectText(r, e, warned){   // {text, bad} for the approval card; null when there is nothing to add to punchWarn
+  if(!e) return null;
+  const dm = x => klDay(x) === klDay(r.at) ? klHHMM(x) : klDay(x).slice(8) + '/' + klDay(x).slice(5, 7) + ' ' + klHHMM(x);
+  const span = x => dm(x.in) + ' → ' + dm(x.out) + ' (' + ((x.out - x.in) / 3600000).toFixed(1) + '\u00a0h)';
+  const say = (k, v) => t(k).replace(/\{\w+\}/, v), h = n => Math.abs(n).toFixed(1), out = [];
+  let bad = false;
+  if(e.fix){ out.push(say('pe_fix', h(e.fix))); if(e.shift) out.push(say('pe_shift', span(e.shift))); }
+  else if(e.delta <= -0.05){ bad = true; out.push(say('pe_less', h(e.delta))); if(e.shift) out.push(say('pe_shift', span(e.shift))); }
+  else if(e.delta >= 0.05){ if(e.shift) out.push(say('pe_shift', span(e.shift))); out.push(say('pe_more', h(e.delta))); }
+  else if(!e.pair && !warned) out.push(t(!e.shift && r.type === 'in' ? 'pe_wait_out' : 'pe_same'));
+  if(e.pair && (!e.shift || +e.pair.in !== +e.shift.in || +e.pair.out !== +e.shift.out)) out.push(say('pe_pair', span(e.pair)));
+  if(e.long){ bad = true; out.push(say('pe_long', h(e.long))); }
+  if(e.busy){ bad = true; out.push(say('pe_busy', h(e.busy))); }
+  if(e.wrongTap){ bad = true; out.push(say('pe_tap', dm(e.wrongTap))); }
+  if(r.suggested) out.push(t('pe_sugg'));
+  return out.length ? {text: out.join(' · '), bad} : null;
+}
+function punchEffectLine(card, r){
+  if(!r || r.status !== 'pending' || !r.at || isNaN(new Date(r.at).getTime())) return;
+  const line = el('<div class="lr-sub" data-pe style="white-space:normal;"></div>'); card.appendChild(line);
+  const paint = atts => { const x = punchEffectText(r, punchEffect(r, atts, S.punchRequests), !!punchWarn(r)); if(!x) return;
+    line.textContent = x.text; if(x.bad){ line.style.color = 'var(--bad,#C1392B)'; line.style.fontWeight = '700'; } };
+  if(!notIn('attendance') && punchEffectCovered(r.at, S.attendance)){ paint(S.attendance); return; }
+  const key = r.id + '|' + (S.punchRequests || []).filter(x => x.employeeId === r.employeeId && x.status !== 'pending').length;   // decided elsewhere: read again
+  if(!PE_CACHE.has(key)){ const at = new Date(r.at).getTime();
+    PE_CACHE.set(key, S.db.rawFetch('attendance', [{field:'employeeId', op:'==', value:r.employeeId}, {field:'createdAt', op:'>=', value:new Date(at - PE_SPAN).toISOString()},
+      {field:'createdAt', op:'<=', value:new Date(at + PE_SPAN).toISOString()}], 'createdAt', 'asc').then(rows => rows.map(x => x.data || {}))); }
+  PE_CACHE.get(key).then(paint, () => PE_CACHE.delete(key));
+}
+const CLOCKFX_I18N = {
+  zh:{pe_more:'批准后多 {h} 小时', pe_less:'⚠ 批准后会少 {h} 小时', pe_fix:'现在记录是一班 {h} 小时（漏打卡连在一起），批准后改正', pe_shift:'这班 {s}', pe_pair:'连同另一张待批的：{s}', pe_same:'批准后工时不变', pe_wait_out:'要有下班打卡才算工时', pe_long:'⚠ 这班长达 {h} 小时，请核对', pe_busy:'⚠ 24 小时内上班 {h} 小时，请核对', pe_tap:'⚠ 这班的上班卡（{tm}）是刚打完下班卡就按的，很可能按错了', pe_sugg:'时间是 App 建议的，员工没有改', pe_confirm:'用这个时间，你的工时会少 {h} 小时。确定送出吗？', pe_confirm_long:'这样一天内上班长达 {h} 小时。时间对吗？'},
+  en:{pe_more:'+{h} h if approved', pe_less:'⚠ Approving takes away {h} h', pe_fix:'the records now show one {h}-hour shift (missed punches joined up): this corrects it', pe_shift:'shift {s}', pe_pair:'with the other waiting request: {s}', pe_same:'Approving changes no hours', pe_wait_out:'no hours until there is a clock-out', pe_long:'⚠ a {h}-hour shift: please check', pe_busy:'⚠ {h} h of work inside 24 hours: please check', pe_tap:'⚠ the clock-in ({tm}) was tapped right after a clock-out: probably a wrong button', pe_sugg:'time = App suggestion, staff did not change it', pe_confirm:'With this time your record has {h} h less. Send it?', pe_confirm_long:'That makes {h} hours of work within a day. Is the time right?'},
+  ms:{pe_more:'+{h} jam jika diluluskan', pe_less:'⚠ Kelulusan mengurangkan {h} jam', pe_fix:'rekod kini menunjukkan satu syif {h} jam (daftar tertinggal bercantum): ini membetulkannya', pe_shift:'syif {s}', pe_pair:'bersama satu lagi permohonan menunggu: {s}', pe_same:'Kelulusan tidak mengubah jam', pe_wait_out:'tiada jam sehingga ada daftar keluar', pe_long:'⚠ syif {h} jam: sila semak', pe_busy:'⚠ {h} jam kerja dalam masa 24 jam: sila semak', pe_tap:'⚠ daftar masuk ({tm}) ditekan sejurus selepas daftar keluar: mungkin tersalah butang', pe_sugg:'masa = cadangan App, staf tidak mengubahnya', pe_confirm:'Dengan masa ini rekod anda kurang {h} jam. Hantar?', pe_confirm_long:'Itu menjadikan {h} jam kerja dalam sehari. Masa itu betul?'},
+};
+Object.keys(CLOCKFX_I18N).forEach(l=>{ if(I18N[l]) Object.keys(CLOCKFX_I18N[l]).forEach(k=>{ if(!(k in I18N[l])) I18N[l][k] = CLOCKFX_I18N[l][k]; }); });
 function swapSummary(r){ return t('swap_gives')+' '+r.date+' '+r.shift+' → '+r.withName+(r.takeDate?' · '+t('swap_takes')+' '+r.takeDate+' '+r.takeShift:''); }
 async function reviewPunch(r, approve, why){
   // The back-dated punch is written by a database transaction, never by the phone.
+  PE_CACHE.clear();   // 25 Dec: the punches read for the hours line are old after this
   try{
     await rpc('approve_punch_request', {req_id:r.id, approve:!!approve, note:why||null});   // patch 95/156: kept as reviewNote
     toast(approve?t('leave_approved'):t('leave_rejected'));
@@ -7786,7 +7870,8 @@ function pendingRequestsBlock(scopeIds){
   { const ny = !notIn('leaveRequests') && notYet('punchRequests', 'swapRequests'); if(ny) c.appendChild(ny); }   // the leave list above says it when that one is missing too
   if(punch.length===0 && swap.length===0) return c;
   const appendRow=(list, r, summary, review)=>{
-    list.appendChild(el(`<div class="card card-tight"><div class="lr-title">${esc(r.employeeName)}</div><div class="lr-sub" style="white-space:normal;">${esc(summary(r))}${r.reason?' · '+esc(r.reason):''}</div></div>`));
+    const card=el(`<div class="card card-tight"><div class="lr-title">${esc(r.employeeName)}</div><div class="lr-sub" style="white-space:normal;">${esc(summary(r))}${r.reason?' · '+esc(r.reason):''}</div></div>`);
+    list.appendChild(card); if(review === reviewPunch) punchEffectLine(card, r);   // 25 Dec: what approving would do to the hours
     if(!isHrOwner()){ list.appendChild(hrWaitRow()); return; }   // me-hr-owner-buttons
     const btns=el('<div class="row" style="margin-top:-6px; margin-bottom:10px;"></div>');
     const ok=el(`<button class="btn ok sm">${esc(t('btn_approve'))}</button>`), no=el(`<button class="btn danger sm">${esc(t('btn_reject'))}</button>`);
