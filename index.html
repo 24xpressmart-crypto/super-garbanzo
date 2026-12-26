@@ -595,7 +595,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-26.423';
+const APP_BUILD = '2026-12-26.424';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -15145,19 +15145,25 @@ function recvArrivalCard(draft){
     return box;
   }
   const act = el('<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px;"></div>');
-  const b1 = el(`<button class="btn sm">${esc(t('recv_arr_today'))}</button>`);
+  const all = [];
+  const day = (v, label)=>{ const b = el(`<button class="btn sm">${esc(label)}</button>`); b.onclick = ()=>save(v, all); all.push(b); act.appendChild(b); };
+  // patch 327 (26 Dec, owner: "invoice 22, delivery 24, the cashier cannot choose 24"): each recent day is one tap
+  day('today', t('recv_arr_today') + ' ' + dmy(td).slice(0, 5));   // the server puts in its own date
+  for(let k = 1; k <= 6; k++){ const d = freshDateAdd(td, -k); if(d < minArr || (inv && d <= inv)) break; day(d, weekdayLabel(new Date(d + 'T00:00:00')) + ' ' + dmy(d).slice(0, 5)); }
+  if(inv && inv >= minArr && inv <= td) day(inv, t('recv_arr_inv').split('{d}').join(dmy(inv)));
+  // any other day: the date box saves only on its own button. Some iPhones put today into an empty date box the moment it is
+  // tapped (WebKit 223465), and saving on that closed the picker before a day could be chosen
   const other = el(`<input type="date" min="${esc(minArr)}" max="${esc(td)}" aria-label="${esc(t('recv_arr_other'))}" style="width:150px;">`);
-  const all = [b1, other];
-  b1.onclick = ()=>save('today', all);                         // the server puts in its own date
-  act.appendChild(b1);
-  if(inv && inv >= minArr && inv <= td){
-    const b2 = el(`<button class="btn sm">${esc(t('recv_arr_inv').split('{d}').join(dmy(inv)))}</button>`);
-    b2.onclick = ()=>save(inv, all); all.push(b2); act.appendChild(b2);
-  }
-  other.onchange = ev=>{ const v = ev.target.value;
-    if(!realDay(v) || v > td || v < minArr){ toast(t('recv_arr_bad')); ev.target.value = ''; return; }
-    save(v, all); };
-  act.appendChild(el(`<span class="lr-sub">${esc(t('recv_arr_other'))}:</span>`)); act.appendChild(other);
+  const ok = el(`<button class="btn sm">${esc(t('btn_save'))}</button>`);
+  other.onfocus = ()=>{ S.pickerOpenAt = Date.now(); };   // a redraw while the phone's date picker is open would close it (uiBusy)
+  other.onblur = pickerClosed;
+  ok.onclick = ()=>{ const v = other.value; S.pickerOpenAt = 0;
+    if(!v){ other.focus(); return; }
+    if(!realDay(v) || v > td || v < minArr){ toast(t('recv_arr_bad')); other.value = ''; return; }
+    save(v === td ? 'today' : v, all); };
+  all.push(other, ok);
+  const pick = el('<span style="display:inline-flex; gap:6px; align-items:center;"></span>'); pick.appendChild(other); pick.appendChild(ok);   // the box and its Save stay side by side
+  act.appendChild(el(`<span class="lr-sub">${esc(t('recv_arr_other'))}:</span>`)); act.appendChild(pick);
   box.appendChild(act);
   return box;
 }
