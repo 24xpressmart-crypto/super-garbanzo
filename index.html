@@ -595,7 +595,7 @@ const ICONS = {
    An App left open (or kept by the phone for up to 10 minutes) keeps running the build it loaded. Every few minutes,
    and whenever it comes back on screen, it reads the published page's APP_BUILD; when that differs, a bar offers the
    update. APP_BUILD must change with every deploy. */
-const APP_BUILD = '2026-12-26.422';
+const APP_BUILD = '2026-12-26.423';
 const RECV_OPEN_SITES = ['H1','P5','P8A'];   // 2026-11-21 (Helen, WhatsApp): VM_H1, VM_P5, VM_P8 open as goods-receive locations for every receiver
 function buildKey(b){ const m=String(b||'').match(/^\s*(\d{4})-(\d{2})-(\d{2})\.(\d+)\s*$/); return m ? [Number(m[1]+m[2]+m[3]), Number(m[4])] : null; }
 function buildNewer(a, b){ const x=buildKey(a), y=buildKey(b); if(!x || !y) return false; return x[0]>y[0] || (x[0]===y[0] && x[1]>y[1]); }
@@ -6282,7 +6282,7 @@ function buildNotifications(){
   if(canManageStaff()){
     const scopeIds = isAdmin() ? null : new Set(S.employees.filter(x=>x.homeBranch===myBranch()).map(x=>x.id));
     S.leaveRequests.filter(l=>l.status==='pending' && (!scopeIds || scopeIds.has(l.employeeId))).forEach(l=>{
-      out.push({id:'pending:'+l.id, ts:l.createdAt, wait:waits, title:t(waits?'notif_wait_leave':'notif_pending_leave')+'：'+l.employeeName, sub:l.startDate, unread:l.createdAt>seen, onClick:()=>goMeSection(l.employeeId===e.id?'my_requests':'admin_pending_prefix')});
+      const lw=!mayDecideLeave(l); out.push({id:'pending:'+l.id, ts:l.createdAt, wait:lw, title:t(lw?'notif_wait_leave':'notif_pending_leave')+'：'+l.employeeName, sub:l.startDate, unread:l.createdAt>seen, onClick:()=>goMeSection(l.employeeId===e.id?'my_requests':'admin_pending_prefix')});
     });
   }
   S.punchRequests.filter(r=>r.employeeId===e.id && r.status!=='pending' && r.reviewedAt).forEach(r=>{
@@ -6757,7 +6757,7 @@ function managerSection(){
   if(pending.length===0) list.appendChild(notYet('leaveRequests') || el(`<div class="hint">${esc(t('empty_no_pending'))}</div>`));
   pending.forEach(l=>{
     const row=el(`<div class="card card-tight"><div class="lr-title">${esc(l.employeeName)} · ${esc(leaveKindLabel(l))}</div><div class="lr-sub">${esc(l.startDate)}${l.endDate&&l.endDate!==l.startDate?' ~ '+esc(l.endDate):''} · ${esc(l.reason||'')}${esc(leaveBalanceSuffix(l))}</div>${leaveClash(l)?`<div data-lvclash style="font-weight:800; color:var(--bad,#C1392B); white-space:normal;">${esc(leaveClashTxt(l))}</div>`:''}${leaveShiftTxt(l)?`<div data-lvshifts style="font-weight:700; color:var(--warn-ink,#8A5A00); white-space:normal;">${esc(leaveShiftTxt(l))}</div>`:''}</div>`);
-    if(!isHrOwner()){ list.appendChild(row); list.appendChild(hrWaitRow()); return; }   // me-hr-owner-buttons
+    if(!mayDecideLeave(l)){ list.appendChild(row); list.appendChild(hrWaitRow()); return; }   // me-hr-owner-buttons
     const btns=el('<div class="row" style="margin-top:-6px; margin-bottom:10px;"></div>');
     const ok=el(`<button class="btn ok sm">${esc(t('btn_approve'))}</button>`), no=el(`<button class="btn danger sm">${esc(t('btn_reject'))}</button>`);
     ok.onclick=async ()=>{ if(ok.disabled || !sure(t('btn_approve'), l.employeeName+' · '+leaveKindLabel(l)+' · '+l.startDate+(l.endDate&&l.endDate!==l.startDate?' ~ '+l.endDate:'')+(leaveClash(l)?'\n'+leaveClashTxt(l):'')+(leaveShiftTxt(l)?'\n'+leaveShiftTxt(l):''))) return; ok.disabled=true; no.disabled=true; try{ if(l.status && l.status!=='pending'){ toast(t('gc_err_stale')); return; } await S.db.doc('leaveRequests/'+l.id).update({status:'approved', reviewedAt:new Date().toISOString(), reviewedBy:currentEmployee().name}); toast(t('toast_saved')); }catch(e){ toast(dbErrMsg(e)); ok.disabled=false; no.disabled=false; } };
@@ -6908,7 +6908,7 @@ function adminSection(){
   if(pending.length===0) list.appendChild(notYet('leaveRequests') || el(`<div class="hint">${esc(t('empty_no_pending'))}</div>`));
   pending.forEach(l=>{
     const row=el(`<div class="card card-tight"><div class="lr-title">${esc(l.employeeName)} · ${esc(leaveKindLabel(l))}</div><div class="lr-sub">${esc(l.startDate)}${l.endDate&&l.endDate!==l.startDate?' ~ '+esc(l.endDate):''} · ${esc(l.reason||'')}${esc(leaveBalanceSuffix(l))}</div>${leaveClash(l)?`<div data-lvclash style="font-weight:800; color:var(--bad,#C1392B); white-space:normal;">${esc(leaveClashTxt(l))}</div>`:''}${leaveShiftTxt(l)?`<div data-lvshifts style="font-weight:700; color:var(--warn-ink,#8A5A00); white-space:normal;">${esc(leaveShiftTxt(l))}</div>`:''}</div>`);
-    if(!isHrOwner()){ list.appendChild(row); list.appendChild(hrWaitRow()); return; }   // me-hr-owner-buttons
+    if(!mayDecideLeave(l)){ list.appendChild(row); list.appendChild(hrWaitRow()); return; }   // me-hr-owner-buttons
     const btns=el('<div class="row" style="margin-top:-6px; margin-bottom:10px;"></div>');
     const ok=el(`<button class="btn ok sm">${esc(t('btn_approve'))}</button>`), no=el(`<button class="btn danger sm">${esc(t('btn_reject'))}</button>`);
     ok.onclick=async ()=>{ if(ok.disabled || !sure(t('btn_approve'), l.employeeName+' · '+leaveKindLabel(l)+' · '+l.startDate+(l.endDate&&l.endDate!==l.startDate?' ~ '+l.endDate:'')+(leaveClash(l)?'\n'+leaveClashTxt(l):'')+(leaveShiftTxt(l)?'\n'+leaveShiftTxt(l):''))) return; ok.disabled=true; no.disabled=true; try{ if(l.status && l.status!=='pending'){ toast(t('gc_err_stale')); return; } await S.db.doc('leaveRequests/'+l.id).update({status:'approved', reviewedAt:new Date().toISOString(), reviewedBy:currentEmployee().name}); toast(t('leave_approved')); }catch(e){ toast(dbErrMsg(e)); ok.disabled=false; no.disabled=false; } };
@@ -20303,6 +20303,9 @@ function claimsLoad(force){
 // me-hr-owner-buttons: the server lets one person decide leave, punch and swap requests and these 7 exception kinds
 const HR_EXC_KINDS = ['absent', 'late', 'no_in', 'no_out', 'over_16h', 'no_schedule', 'leave_pending'];
 function isHrOwner(){ const e = currentEmployee(); return !!(e && isAdmin() && e.id === claimOwnerId()); }
+/* 26 Dec, owner: "karen leave" - she decides leave too, never her own; punches and swaps stay with the owner. The server checks the same (patch 326). */
+const LEAVE_APPROVER = 'emp-M00076';
+function mayDecideLeave(l){ const e = currentEmployee(); return isHrOwner() || !!(e && l && isAdmin() && e.id === LEAVE_APPROVER && l.employeeId !== e.id && l.kind !== 'swap' && l.type !== 'swap'); }
 function hrWaitRow(){ return el(`<div class="row" data-hr-wait style="margin-top:-6px; margin-bottom:10px;"><span class="pill warn">⏳ ${esc(t('hr_wait_owner'))}</span></div>`); }
 function claimOwnerId(){ return (S.settings && S.settings.claimOwnerId) || 'xmth75j8ykgpxsj'; }
 function claimMyLevel(cl){   // what this person may do with a claim: 'owner' | 'hq' | 'manager' | null (mirrors claim_decide)
@@ -21086,7 +21089,7 @@ function funcGrid(clockedIn, opts){
   const e=currentEmployee(); const branch=defaultClockBranch()||e.homeBranch||'';
   const unreadMemos = notIn('memoReads') ? 0 : visibleMemos().filter(m=>!memoIsReadBy(m.id,e.id)).length;
   const scopeIds = isAdmin() ? null : new Set(S.employees.filter(x=>x.homeBranch===myBranch()).map(x=>x.id));
-  const pendingCount = isHrOwner() ? (S.leaveRequests.filter(l=>l.status==='pending' && (!scopeIds||scopeIds.has(l.employeeId))).length + S.punchRequests.filter(r=>r.status==='pending' && (!scopeIds||scopeIds.has(r.employeeId))).length + S.swapRequests.filter(r=>r.status==='pending' && (!scopeIds||scopeIds.has(r.employeeId))).length) : 0;
+  const pendingCount = S.leaveRequests.filter(l=>l.status==='pending' && mayDecideLeave(l) && (!scopeIds||scopeIds.has(l.employeeId))).length + (isHrOwner() ? (S.punchRequests.filter(r=>r.status==='pending' && (!scopeIds||scopeIds.has(r.employeeId))).length + S.swapRequests.filter(r=>r.status==='pending' && (!scopeIds||scopeIds.has(r.employeeId))).length) : 0);
   const hasBeer = S.taps.some(tp=>tp.zone===branch) || S.beerProducts.length>0 && (branch==='BR19'||branch==='BR20');
   const tiles=[
     {k:'clock', icon: clockedIn?'logout':'login', cls: clockedIn?'c-grey':'c-blue', label: clockedIn?t('tile_clock_out'):t('tile_clock_in'), kwKeys:['tile_clock_in','tile_clock_out'], go:()=>{ location.hash='#clock'; }},
