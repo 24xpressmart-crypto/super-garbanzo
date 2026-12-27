@@ -1,0 +1,16 @@
+{
+  "from": "Wine price labels BR19.pdf (owner, 27 Dec 2026): words and pictures; price and barcode always come from the App's own label data",
+  "items": {
+    "121807": { "kind": "red", "origin": "RED WINE  |  MCLAREN VALE, AUSTRALIA", "brand": "Grant Burge", "name": "McLaren Vale Ink Shiraz", "taste": "Full body, dark plum & spice", "goes": "Steak, lamb" },
+    "121808": { "kind": "red", "origin": "RED WINE  |  SOUTH AUSTRALIA", "brand": "Dixon Vineyards", "name": "1978 Shiraz", "taste": "Ripe berries & soft pepper", "goes": "BBQ, burgers" },
+    "121809": { "kind": "red", "origin": "RED WINE  |  CENTRAL VALLEY, CHILE", "brand": "Manu Mana", "name": "Carménère", "taste": "Red fruit, smooth & gentle spice", "goes": "Grilled chicken, pasta" },
+    "121810": { "kind": "red", "origin": "RED WINE  |  CENTRAL VALLEY, CHILE", "brand": "Soul & Wine", "name": "Cabernet Sauvignon", "taste": "Blackcurrant, firm & rich", "goes": "Beef, hard cheese" },
+    "121811": { "kind": "red", "origin": "RED WINE  |  CHILE", "brand": "Luis Felipe Edwards", "name": "Malbec", "taste": "Juicy plum, soft & round", "goes": "Grilled meat, pizza" },
+    "119303": { "kind": "red", "origin": "RED WINE  |  COLCHAGUA VALLEY, CHILE", "brand": "Los Vascos Cromas", "name": "Cabernet Franc Gran Reserva", "taste": "Red fruit, herbs & fine oak", "goes": "Roast lamb, duck" },
+    "121812": { "kind": "white", "origin": "WHITE WINE  |  MARLBOROUGH, NEW ZEALAND", "brand": "Mussel Bay", "name": "Sauvignon Blanc", "taste": "Crisp, passionfruit & lime", "goes": "Seafood, salad" },
+    "121616": { "kind": "white", "origin": "WHITE WINE  |  MARLBOROUGH, NEW ZEALAND", "brand": "Ketu Bay", "name": "Sauvignon Blanc", "taste": "Fresh, citrus & tropical fruit", "goes": "Prawns, fish" },
+    "121813": { "kind": "white", "origin": "WHITE WINE  |  ITALY · ORGANIC WINE", "brand": "Riff by Alois Lageder", "name": "Pinot Grigio", "taste": "Light & dry, pear & apple", "goes": "Seafood, light pasta" },
+    "121814": { "kind": "white", "origin": "WHITE WINE  |  AUSTRALIA", "brand": "Chalk Hill Blue", "name": "Semillon Sauvignon Blanc", "taste": "Light & zesty, lemon & lime", "goes": "Fish & chips, chicken" },
+    "121815": { "kind": "white", "origin": "WHITE WINE  |  FRANCE", "brand": "Le Grand Noir", "name": "Chardonnay · Viognier", "taste": "Peach & soft vanilla, rounded", "goes": "Roast chicken, creamy pasta" }
+  }
+}
