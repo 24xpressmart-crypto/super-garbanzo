@@ -86,12 +86,19 @@ self.addEventListener('push', (e) => {
   line[key] = job.catch(() => {});
   e.waitUntil(job);
 });
+// round 139: the open App goes to the page itself, and asks first when a form is half filled. navigate() loads the whole App again when its address has ?v=, and the typed text was gone. No answer in 5 seconds (an older App): as before
+const tell = (c, hash) => Promise.race([new Promise((ok) => { try { const m = new MessageChannel(); m.port1.onmessage = () => ok(true); c.postMessage({ type: 'bgc-open', hash, at: Date.now() }, [m.port2]); } catch (err) { ok(false); } }), rest(5000)]);
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const target = new URL('./' + (e.notification.data && e.notification.data.url ? e.notification.data.url : ''), self.registration.scope).href;
   e.waitUntil((async () => {
     const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of list) { if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(target); return c.focus(); } }
+    for (const c of list) {
+      if (!c.url.startsWith(self.registration.scope) || !('focus' in c)) continue;
+      await Promise.resolve(c.focus()).catch(() => {});
+      if (target.startsWith(self.registration.scope + '#') && await tell(c, target.slice(self.registration.scope.length))) return;
+      return Promise.resolve(c.navigate(target)).catch(() => self.clients.openWindow(target));
+    }
     return self.clients.openWindow(target);
   })());
 });
