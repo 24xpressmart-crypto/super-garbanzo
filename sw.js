@@ -1,5 +1,5 @@
 /* 24 Xpress service worker: the page is always the newest one, push notifications, PWA installability. */
-self.addEventListener('install', (e) => { self.skipWaiting(); });
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(Promise.race([keepNewest().catch(() => {}), rest(30000)])); });   // here nobody waits for it: until it is done the one before goes on
 self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
 
 /* Round 80. A phone that brings the App back (killed by Android, reopened from the list of apps, or 'back') shows the copy it kept for that address and does not
@@ -25,6 +25,12 @@ async function openPage(e, r, key) {
   if (mine) { e.waitUntil(asked.then((y) => (isNew(y) ? box.put(key, y) : null)).catch(() => {})); return mine; }   // an answer that comes later is kept for the next start
   const old = await fetch(r.url, { cache: 'only-if-cached', mode: 'same-origin' }).catch(() => null);   // what the browser itself kept, as before
   return old && old.ok ? old : x || noSignal();
+}
+/* Round 234. This file starts to work while the App is already open, so it had not opened a page itself yet and had none to give: a phone that then woke up
+   without a signal got the browser's own copy, weeks old (29 Dec: .442 at 23:01, .407 at 23:05). So the newest page is fetched once at the start. */
+async function keepNewest() {
+  const key = new URL(self.registration.scope).href, x = await fetch(key, { cache: 'no-cache' });
+  if (x.ok && x.type === 'basic' && /html/.test(x.headers.get('content-type') || '')) await (await caches.open(BOX)).put(key, x);
 }
 async function libFile(e, r) {   // the program files carry their fingerprint in the address: a file once here is right for ever
   const box = await caches.open(BOX), mine = await box.match(r.url); if (mine) return mine;
