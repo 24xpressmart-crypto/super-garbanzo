@@ -5,7 +5,7 @@ self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); })
 /* Round 80. A phone that brings the App back (killed by Android, reopened from the list of apps, or 'back') shows the copy it kept for that address and does not
    ask whether there is a newer one: in three weeks 17 of 57 phones fell back to an App of days or weeks ago (.407 after .421). Tried in a real browser: the server is
    not asked at all. So the page is asked for here, each time. No signal, no answer in 4 seconds, or an error of the server: the newest page this phone has seen. */
-const BOX = 'app-page', SLOW_MS = 4000, rest = (ms) => new Promise((ok) => setTimeout(ok, ms, null));
+const BOX = 'app-page', SLOW_MS = 4000, ASKED_MS = 15000, rest = (ms) => new Promise((ok) => setTimeout(ok, ms, null));
 self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url), home = new URL(self.registration.scope);
   if (r.method !== 'GET' || u.origin !== home.origin) return;
@@ -20,7 +20,8 @@ async function askPage(r) {   // a phone that has just woken up has no signal fo
 async function openPage(e, r, key) {
   const asked = askPage(r), box = await caches.open(BOX).catch(() => null), mine = box ? await box.match(key).catch(() => null) : null;
   const isNew = (x) => box && x && x.ok && x.type === 'basic' && /html/.test(x.headers.get('content-type') || '') && !(mine && mine.headers.get('etag') && mine.headers.get('etag') === x.headers.get('etag'));
-  const x = await (mine ? Promise.race([asked, rest(SLOW_MS)]) : asked);
+  const v = Number(new URL(r.url).searchParams.get('v')), wanted = Math.abs(Date.now() - v) < 60000;   // round 584: the App itself asks for the new version (?v= with the time of now): on a slow line it got the old page again after 4 seconds
+  const x = await (mine ? Promise.race([asked, rest(wanted ? ASKED_MS : SLOW_MS)]) : asked);
   if (x && (x.ok || x.type === 'opaqueredirect')) { if (isNew(x)) e.waitUntil(box.put(key, x.clone()).catch(() => {})); return x; }
   if (mine) { e.waitUntil(asked.then((y) => (isNew(y) ? box.put(key, y) : null)).catch(() => {})); return mine; }   // an answer that comes later is kept for the next start
   const old = await fetch(r.url, { cache: 'only-if-cached', mode: 'same-origin' }).catch(() => null);   // what the browser itself kept, as before
